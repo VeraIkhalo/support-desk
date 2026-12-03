@@ -64,3 +64,76 @@ export async function triageTicket(title: string, description: string): Promise<
     return null;
   }
 }
+
+const DRAFT_TIMEOUT_MS = 15000;
+const MAX_DRAFT_CHARS = 2000;
+
+export interface ConversationMessage {
+  author: string;
+  role: "customer" | "staff";
+  internal: boolean;
+  text: string;
+}
+
+export interface DraftReplyInput {
+  agentName: string;
+  ticket: { title: string; description: string; category: string | null; status: string };
+  customerName: string;
+  messages: ConversationMessage[];
+}
+
+const DRAFT_SYSTEM_PROMPT = `You help support agents write replies to customers.
+Write the next reply from the agent to the customer, in plain text, ready to send.
+- Be warm, clear and concise (under 150 words). No subject line, no markdown.
+- Answer what the customer asked most recently; ask for missing details if needed.
+- Never promise refunds, timelines or fixes that the conversation does not confirm.
+- Messages marked INTERNAL are private staff notes: use them as context but never quote or reveal them.
+- Sign off with the agent's first name.`;
+
+export function isAiConfigured(): boolean {
+  return Boolean(env.AI_API_KEY);
+}
+
+export function buildDraftPrompt(input: DraftReplyInput): string {
+  const lines = input.messages.slice(-12).map((m) => {
+    const label = m.internal ? "INTERNAL NOTE" : m.role === "customer" ? "CUSTOMER" : "AGENT";
+    return `[${label}] ${m.author}: ${m.text.slice(0, 1000)}`;
+  });
+  return [
+    `Agent: ${input.agentName}`,
+    `Customer: ${input.customerName}`,
+    `Ticket: ${input.ticket.title.slice(0, 200)}`,
+    `Category: ${input.ticket.category ?? "unknown"} | Status: ${input.ticket.status}`,
+    "",
+    "Original request:",
+    input.ticket.description.slice(0, 2000),
+    "",
+    "Conversation so far (oldest first):",
+    lines.length ? lines.join("\n") : "(no replies yet)",
+  ].join("\n");
+}
+
+export async function draftReply(input: DraftReplyInput): Promise<string | null> {
+  const openai = getClient();
+  if (!openai) return null;
+
+  try {
+    const completion = await openai.chat.completions.create(
+      {
+        model: env.AI_MODEL,
+        temperature: 0.4,
+        max_tokens: 400,
+        messages: [
+          { role: "system", content: DRAFT_SYSTEM_PROMPT },
+          { role: "user", content: buildDraftPrompt(input) },
+        ],
+      },
+      { timeout: DRAFT_TIMEOUT_MS, signal: AbortSignal.timeout(DRAFT_TIMEOUT_MS) },
+    );
+    const text = completion.choices[0]?.message?.content?.trim();
+    return text ? text.slice(0, MAX_DRAFT_CHARS) : null;
+  } catch (err) {
+    console.warn("[ai] reply draft failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
+}

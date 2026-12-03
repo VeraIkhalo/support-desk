@@ -30,3 +30,9 @@ export function useAddComment(ticketId: string) {
     },
   });
 }
+
+export function useSuggestReply(ticketId: string) {
+  return useMutation({
+    mutationFn: () => api<{ draft: string }>(`/api/tickets/${ticketId}/suggest-reply`, { method: "POST" }).then((r) => r.draft),
+  });
+}

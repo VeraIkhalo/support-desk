@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { useAddComment, useComments } from "@/lib/hooks/use-comments";
+import { useAddComment, useComments, useSuggestReply } from "@/lib/hooks/use-comments";
 import { ApiError } from "@/lib/api-client";
 import { formatDate } from "@/lib/format";
 import ErrorState from "@/components/states/ErrorState";
@@ -38,6 +38,8 @@ export default function CommentThread({
   const add = useAddComment(ticketId);
   const [body, setBody] = useState("");
   const [internal, setInternal] = useState(false);
+  const [isDraft, setIsDraft] = useState(false);
+  const suggest = useSuggestReply(ticketId);
   const fieldError = add.error instanceof ApiError ? add.error.details?.body : undefined;
 
   function onSubmit(e: React.FormEvent) {
@@ -48,9 +50,21 @@ export default function CommentThread({
         onSuccess: () => {
           setBody("");
           setInternal(false);
+          setIsDraft(false);
         },
       },
     );
+  }
+
+  function requestSuggestion() {
+    if (body.trim() && !window.confirm("Replace what you have written with an AI suggestion?")) return;
+    suggest.mutate(undefined, {
+      onSuccess: (draft) => {
+        setBody(draft);
+        setInternal(false);
+        setIsDraft(true);
+      },
+    });
   }
 
   return (
@@ -81,6 +95,11 @@ export default function CommentThread({
         )}
 
         <form onSubmit={onSubmit} className="space-y-3" noValidate>
+          {suggest.isError && (
+            <div role="alert" className="alert alert-warning alert-soft text-sm">
+              {suggest.error.message}
+            </div>
+          )}
           {add.isError && !fieldError && (
             <div role="alert" className="alert alert-error alert-soft text-sm">
               {add.error.message}
@@ -94,7 +113,11 @@ export default function CommentThread({
               onChange={(e) => setBody(e.target.value)}
               placeholder={internal ? "Only agents can see this" : "Write a message"}
               maxLength={2000}
+              disabled={suggest.isPending}
             />
+            {isDraft && !internal && (
+              <span className="mt-1 block text-xs opacity-70">AI draft. Review and edit it before sending.</span>
+            )}
             {fieldError && <span className="mt-1 block text-xs text-error">{fieldError}</span>}
           </label>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -113,10 +136,23 @@ export default function CommentThread({
             ) : (
               <span />
             )}
-            <button type="submit" className="btn btn-primary btn-sm" disabled={add.isPending || !body.trim()}>
-              {add.isPending && <span className="loading loading-spinner loading-xs" />}
-              {internal ? "Add note" : "Send reply"}
-            </button>
+            <div className="flex gap-2">
+              {isStaff && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={requestSuggestion}
+                  disabled={suggest.isPending || add.isPending}
+                >
+                  {suggest.isPending && <span className="loading loading-spinner loading-xs" />}
+                  {suggest.isPending ? "Drafting…" : "Suggest reply"}
+                </button>
+              )}
+              <button type="submit" className="btn btn-primary btn-sm" disabled={add.isPending || suggest.isPending || !body.trim()}>
+                {add.isPending && <span className="loading loading-spinner loading-xs" />}
+                {internal ? "Add note" : "Send reply"}
+              </button>
+            </div>
           </div>
         </form>
       </div>

@@ -68,3 +68,50 @@ describe("triageTicket", () => {
     expect(create).not.toHaveBeenCalled();
   });
 });
+
+describe("reply drafts", () => {
+  const input = {
+    agentName: "Alex Agent",
+    customerName: "Casey",
+    ticket: { title: "Refund request", description: "I was charged twice.", category: "billing", status: "open" },
+    messages: [
+      { author: "Casey", role: "customer" as const, internal: false, text: "Any update?" },
+      { author: "Alex Agent", role: "staff" as const, internal: true, text: "Refund approved in Stripe" },
+    ],
+  };
+
+  beforeEach(() => {
+    create.mockReset();
+    process.env.AI_API_KEY = "test-key";
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  it("labels internal notes so the model can use them without quoting them", async () => {
+    const { buildDraftPrompt } = await loadService();
+    const prompt = buildDraftPrompt(input);
+    expect(prompt).toContain("[CUSTOMER] Casey: Any update?");
+    expect(prompt).toContain("[INTERNAL NOTE] Alex Agent: Refund approved in Stripe");
+    expect(prompt).toContain("I was charged twice.");
+  });
+
+  it("only sends the most recent messages", async () => {
+    const { buildDraftPrompt } = await loadService();
+    const many = Array.from({ length: 20 }, (_, i) => ({ author: "C", role: "customer" as const, internal: false, text: `msg ${i}` }));
+    const prompt = buildDraftPrompt({ ...input, messages: many });
+    expect(prompt).not.toContain("msg 7");
+    expect(prompt).toContain("msg 8");
+    expect(prompt).toContain("msg 19");
+  });
+
+  it("returns the trimmed draft", async () => {
+    create.mockResolvedValue(reply("  Hi Casey, your refund is on its way. Alex  "));
+    const { draftReply } = await loadService();
+    expect(await draftReply(input)).toBe("Hi Casey, your refund is on its way. Alex");
+  });
+
+  it("returns null when the provider fails", async () => {
+    create.mockRejectedValue(new Error("timeout"));
+    const { draftReply } = await loadService();
+    expect(await draftReply(input)).toBeNull();
+  });
+});

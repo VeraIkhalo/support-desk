@@ -12,6 +12,7 @@ export interface RateLimitRule {
 export const RATE_LIMITS = {
   login: { name: "login", limit: 10, windowMs: 15 * 60 * 1000 },
   register: { name: "register", limit: 5, windowMs: 60 * 60 * 1000 },
+  suggestReply: { name: "suggest-reply", limit: 20, windowMs: 60 * 60 * 1000 },
 } satisfies Record<string, RateLimitRule>;
 
 export interface RateLimitResult {
