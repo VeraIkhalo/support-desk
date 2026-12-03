@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { authenticate, registerCustomer } from "@/lib/services/auth.service";
 import { User } from "@/lib/models/User";
 
-useTestDb();
+setupTestDb();
 
 describe("auth service", () => {
   it("registers new users as customers with a hashed password", async () => {

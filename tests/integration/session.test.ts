@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { SESSION_COOKIE, signSession, verifySession } from "@/lib/auth/jwt";
 import { User } from "@/lib/models/User";
@@ -16,7 +16,7 @@ vi.mock("next/headers", () => ({
 
 const { requireSession } = await import("@/lib/auth/session");
 
-useTestDb();
+setupTestDb();
 
 beforeEach(() => jar.clear());
 

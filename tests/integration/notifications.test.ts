@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Types } from "mongoose";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
 import { createTicket, listTickets, updateTicket } from "@/lib/services/ticket.service";
@@ -10,7 +10,7 @@ import { Ticket } from "@/lib/models/Ticket";
 
 vi.mock("@/lib/services/ai.service", () => ({ triageTicket: vi.fn() }));
 
-useTestDb();
+setupTestDb();
 
 const HOUR = 60 * 60 * 1000;
 

@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server-core";
 import { connectDB } from "@/lib/db";
 
-export function useTestDb() {
+export function setupTestDb() {
   let server: MongoMemoryServer;
 
   beforeAll(async () => {

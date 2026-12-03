@@ -86,9 +86,9 @@ export default function NotificationBell() {
                 <div className="skeleton h-4 w-2/3" />
               </div>
             ) : isError ? (
-              <p className="p-4 text-sm text-error">Couldn't load notifications.</p>
+              <p className="p-4 text-sm text-error">Couldn’t load notifications.</p>
             ) : data.notifications.length === 0 ? (
-              <p className="p-4 text-sm opacity-70">You're all caught up.</p>
+              <p className="p-4 text-sm opacity-70">You’re all caught up.</p>
             ) : (
               <ul>
                 {data.notifications.map((n) => (

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { listAssignableStaff, listUsers, updateUserRole } from "@/lib/services/user.service";
 
-useTestDb();
+setupTestDb();
 
 describe("user management", () => {
   it("lets admins list and search users", async () => {

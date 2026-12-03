@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
 import { createTicket, getTicket, listTickets, updateTicket } from "@/lib/services/ticket.service";
@@ -8,7 +8,7 @@ import { Ticket } from "@/lib/models/Ticket";
 vi.mock("@/lib/services/ai.service", () => ({ triageTicket: vi.fn() }));
 const mockedTriage = vi.mocked(triageTicket);
 
-useTestDb();
+setupTestDb();
 
 const input = { title: "Cannot download invoice", description: "The download button does nothing on the billing page." };
 const query = { page: 1, pageSize: 20 };

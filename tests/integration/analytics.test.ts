@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
 import { createTicket, getTicket, updateTicket } from "@/lib/services/ticket.service";
@@ -11,7 +11,7 @@ import { Ticket } from "@/lib/models/Ticket";
 
 vi.mock("@/lib/services/ai.service", () => ({ triageTicket: vi.fn() }));
 
-useTestDb();
+setupTestDb();
 
 beforeEach(() => {
   vi.mocked(triageTicket).mockResolvedValue({ category: "billing", urgency: "high", summary: "Billing issue" });

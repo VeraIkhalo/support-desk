@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
 import { createTicketFromEmail, ticketTitleFromEmail } from "@/lib/services/email-ticket.service";
@@ -11,7 +11,7 @@ import { Ticket } from "@/lib/models/Ticket";
 
 vi.mock("@/lib/services/ai.service", () => ({ triageTicket: vi.fn() }));
 
-useTestDb();
+setupTestDb();
 
 const SECRET = "test-integration-secret";
 

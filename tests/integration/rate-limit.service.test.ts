@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { clientIp, consumeRateLimit, enforceRateLimit } from "@/lib/services/rate-limit.service";
 
-useTestDb();
+setupTestDb();
 
 const rule = { name: "test", limit: 3, windowMs: 60_000 };
 

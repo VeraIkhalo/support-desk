@@ -165,3 +165,16 @@ test("agents can filter tickets by SLA breached", async ({ page }) => {
   await expect(page.getByText(/matching filters/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Dark mode for the dashboard" }).first()).toBeVisible();
 });
+
+test("pages and API responses carry security headers", async ({ request }) => {
+  const page = await request.get("/login");
+  const headers = page.headers();
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["x-powered-by"]).toBeUndefined();
+
+  const api = await request.get("/api/auth/me");
+  expect(api.status()).toBe(401);
+  expect(api.headers()["cache-control"]).toContain("no-store");
+});

@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   test:
-    name: Typecheck and unit/integration tests
+    name: Lint, typecheck and unit/integration tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm test
 

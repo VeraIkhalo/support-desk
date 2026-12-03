@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useTestDb } from "../helpers/db";
+import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { draftReply, triageTicket } from "@/lib/services/ai.service";
 import { createTicket } from "@/lib/services/ticket.service";
@@ -13,7 +13,7 @@ vi.mock("@/lib/services/ai.service", () => ({
   isAiConfigured: () => process.env.AI_API_KEY !== undefined,
 }));
 
-useTestDb();
+setupTestDb();
 
 beforeEach(() => {
   process.env.AI_API_KEY = "test";
