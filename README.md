@@ -1,69 +1,102 @@
 # SupportDesk Lite
 
-A minimal, AI-assisted support ticketing app. Customers open tickets; agents triage and resolve them. Every new ticket is auto-classified by an LLM (category, urgency, one-line summary). Works with free tiers (Groq, Gemini) or OpenAI, and runs fine with no AI key at all.
+[![CI](https://github.com/VeraIkhalo/support-desk/actions/workflows/ci.yml/badge.svg)](https://github.com/VeraIkhalo/support-desk/actions/workflows/ci.yml)
+
+A support ticketing app where customers open tickets and agents triage and resolve them. Each new ticket is classified by an LLM, which sets its category, urgency and a one-line summary. It works with free tiers (Gemini, Groq) or OpenAI, and runs without an AI key too.
 
 **Live demo:** https://support-desk-ivory.vercel.app (demo logins below)
 
+![Agent dashboard](docs/screenshots/agent-dashboard.png)
+
+| Customer view | Ticket detail | Mobile |
+| --- | --- | --- |
+| ![Customer tickets](docs/screenshots/customer-tickets.png) | ![Ticket detail](docs/screenshots/ticket-detail.png) | ![Agent dashboard on mobile](docs/screenshots/agent-mobile.png) |
+
 ## Stack
 
-Next.js 16 (App Router, Route Handlers, `proxy.ts`) · TypeScript · Tailwind CSS v4 + daisyUI 5 · TanStack Query · MongoDB + Mongoose · Zod · any OpenAI-compatible LLM — Groq, Gemini or OpenAI (server-side only) · JWT (`jose`) in an httpOnly cookie · bcrypt
+Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4 + daisyUI 5, TanStack Query, MongoDB + Mongoose, Zod, an OpenAI-compatible LLM called server-side, JWT (`jose`) in an httpOnly cookie, bcrypt. Tested with Vitest and Playwright on GitHub Actions.
 
 ## Features
 
-- **Auth**: register / login / logout. JWT in an `httpOnly`, `SameSite=Lax`, `Secure` (in production) cookie. Passwords hashed with bcrypt. Public sign-up creates **customers**; agents are provisioned (seed script).
-- **Customers**: create tickets, see only their own.
-- **Agents**: see all tickets, filter by status / priority, change status (open → in progress → resolved). Moving a ticket to _in progress_ assigns it to that agent if it's unassigned.
-- **AI triage**: on create, the server calls the configured LLM (8s timeout, no retries) to set category, urgency (stored as `priority`) and a summary. If the call fails or times out, the ticket is still saved (`aiStatus: "failed"`).
-- **Protection**: `proxy.ts` guards pages and `/api/tickets/*`; every route handler re-checks the session and role.
-- Loading skeletons, empty states, error states with retry, responsive layout (table on desktop, cards on mobile).
+- **Auth**: register, login and logout. The JWT lives in an `httpOnly`, `SameSite=Lax` cookie that is `Secure` in production. Passwords are hashed with bcrypt. Public sign-up creates customers; agent accounts are provisioned separately.
+- **Rate limiting**: login is limited to 10 attempts per 15 minutes per IP and sign-up to 5 per hour. Counters are stored in MongoDB with a TTL index, so limits hold across serverless instances. Blocked requests get a `429` with `Retry-After`.
+- **Customers** create tickets and only ever see their own.
+- **Agents** see every ticket, filter by status and priority, and move tickets between open, in progress and resolved. Picking up an unassigned ticket assigns it to that agent.
+- **AI triage**: when a ticket is created it is saved first, then sent to the LLM with an 8 second timeout. The response is validated with Zod. If the call fails, times out or returns junk, the ticket is kept and marked `aiStatus: "failed"`.
+- **Access control**: `proxy.ts` guards pages and the tickets API, and every route handler checks the session and role again. Other customers' tickets return 404 rather than 403 so ids can't be probed.
+- Loading skeletons, empty states, error states with retry, and a responsive layout (table on desktop, cards on mobile).
 
 ## Project structure
 
 ```
 app/
   api/auth/{register,login,logout,me}/route.ts
-  api/tickets/route.ts            GET list (role-scoped, filters, pagination) · POST create
-  api/tickets/[id]/route.ts       GET one · PATCH status (agents)
+  api/tickets/route.ts            GET list (scoped by role, filters, pagination), POST create
+  api/tickets/[id]/route.ts       GET one, PATCH status (agents)
   login/ register/                auth pages
   tickets/                        customer home: my tickets + new ticket form
   tickets/[id]/                   ticket detail (agents can change status)
   agent/                          agent dashboard with filters
-  layout.tsx providers.tsx error.tsx not-found.tsx globals.css
 components/                       Navbar, AuthForm, tickets/*, states/*
 lib/
-  services/                       business logic (auth, ticket, ai) — no HTTP here
-  models/                         Mongoose models: User, Ticket
+  services/                       business logic: auth, tickets, AI triage, rate limiting
+  models/                         Mongoose models: User, Ticket, RateLimit
   validators/                     Zod schemas
-  auth/jwt.ts                     sign/verify (runtime-agnostic, used by proxy)
-  auth/session.ts                 cookie helpers, requireSession()
-  db.ts                           cached Mongo connection (serverless-safe)
-  http.ts                         AppError + uniform JSON error handling
+  auth/                           JWT signing/verification and cookie helpers
+  db.ts                           cached Mongo connection for serverless
+  http.ts                         AppError and consistent JSON errors
   hooks/use-tickets.ts            TanStack Query hooks
-  constants.ts types.ts           shared, client-safe
-proxy.ts                          route protection (Next 16's name for middleware)
+proxy.ts                          route protection
 scripts/seed.ts                   demo data
+tests/
+  unit/                           validators, JWT, proxy rules, AI parsing
+  integration/                    services against an in-memory MongoDB
+  e2e/                            Playwright browser flows
 ```
 
-Route handlers are thin: **parse → authorize → call a service → return JSON**. All rules (ownership, role checks, AI enrichment) live in `lib/services`, so they can be reused by future jobs, webhooks or a separate API.
+Route handlers only parse input, check the session, call a service and return JSON. The rules (ownership, roles, AI enrichment, rate limits) live in `lib/services`, so they can be reused from background jobs or another API later.
 
 ## Local setup
 
-Requirements: Node.js 22+ and a MongoDB database (Atlas free tier works).
+Requires Node.js 22+ and a MongoDB database (the Atlas free tier works).
 
 ```bash
 npm install
-cp .env.example .env.local      # then fill in the values
-npm run seed                    # demo users + sample tickets
-npm run dev                     # http://localhost:3000
+cp .env.example .env.local
+npm run seed
+npm run dev
 ```
 
 | Variable | Required | Notes |
 | --- | --- | --- |
-| `MONGODB_URI` | yes | Include the DB name, e.g. `...mongodb.net/supportdesk?retryWrites=true&w=majority` |
-| `JWT_SECRET` | yes | 32+ random chars: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
-| `AI_API_KEY` | optional | Without it, tickets save normally and show "AI triage unavailable". `OPENAI_API_KEY` also accepted |
-| `AI_BASE_URL` | optional | OpenAI-compatible endpoint. Groq: `https://api.groq.com/openai/v1` · Gemini: `https://generativelanguage.googleapis.com/v1beta/openai/` · unset = OpenAI |
-| `AI_MODEL` | optional | e.g. `llama-3.3-70b-versatile` (Groq), `gemini-3.5-flash-lite` (Gemini), `gpt-4o-mini` (OpenAI) |
+| `MONGODB_URI` | yes | Include the database name, e.g. `...mongodb.net/supportdesk?retryWrites=true&w=majority` |
+| `JWT_SECRET` | yes | 32+ random characters: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| `AI_API_KEY` | no | Without it tickets save normally and show "AI triage unavailable". `OPENAI_API_KEY` also works |
+| `AI_BASE_URL` | no | OpenAI-compatible endpoint. Gemini: `https://generativelanguage.googleapis.com/v1beta/openai/`, Groq: `https://api.groq.com/openai/v1`, unset for OpenAI |
+| `AI_MODEL` | no | e.g. `gemini-3.5-flash-lite`, `llama-3.3-70b-versatile`, `gpt-4o-mini` |
+
+## Testing
+
+```bash
+npm test             # unit + integration (Vitest, in-memory MongoDB, no setup needed)
+npm run test:e2e     # browser tests (Playwright), see below
+npm run typecheck
+```
+
+- **Unit**: Zod validators, JWT signing and tamper/expiry rejection, `proxy.ts` redirect rules, and AI response parsing with the provider mocked (valid JSON, code fences, unknown values, timeouts, junk output).
+- **Integration**: the auth, ticket and rate-limit services against a real in-memory MongoDB. Covers customers only seeing their own tickets, agent filters and pagination, status changes and assignment, the AI failure fallback, and rate-limit windows.
+- **End-to-end**: a customer opens a ticket, an agent finds and resolves it, and the customer sees it resolved. Also checks role redirects and login errors.
+
+The e2e tests run against a production build. Point them at a disposable database, never your real one:
+
+```bash
+npx playwright install chromium
+MONGODB_URI=mongodb://localhost:27017/supportdesk-e2e JWT_SECRET=any-long-test-secret-value-1234567890 AI_API_KEY= npm run seed
+MONGODB_URI=mongodb://localhost:27017/supportdesk-e2e JWT_SECRET=any-long-test-secret-value-1234567890 AI_API_KEY= npm run build
+MONGODB_URI=mongodb://localhost:27017/supportdesk-e2e JWT_SECRET=any-long-test-secret-value-1234567890 AI_API_KEY= npm run test:e2e
+```
+
+GitHub Actions runs both suites on every push and pull request, with MongoDB as a service container.
 
 ## Demo logins
 
@@ -72,7 +105,7 @@ npm run dev                     # http://localhost:3000
 | Customer | `customer@demo.com` | `demo1234` |
 | Agent | `agent@demo.com` | `demo1234` |
 
-The login page has one-click buttons to fill these in.
+The login page has buttons that fill these in.
 
 ## API
 
@@ -82,7 +115,7 @@ The login page has one-click buttons to fill these in.
 | POST | `/api/auth/login` | public | `{ email, password }` |
 | POST | `/api/auth/logout` | any | – |
 | GET | `/api/auth/me` | signed in | – |
-| GET | `/api/tickets` | signed in | `?status=&priority=&page=&pageSize=` (customers get only their own) |
+| GET | `/api/tickets` | signed in | `?status=&priority=&page=&pageSize=` (customers only get their own) |
 | POST | `/api/tickets` | customer | `{ title, description }` |
 | GET | `/api/tickets/:id` | owner or agent | – |
 | PATCH | `/api/tickets/:id` | agent | `{ status: "open" \| "in_progress" \| "resolved" }` |
@@ -91,13 +124,12 @@ Errors are always `{ error: string, details?: Record<field, message> }`.
 
 ## Roadmap
 
-- Ticket comments / conversation thread and internal agent notes
-- Assign tickets to specific agents; "my queue" view
-- Email notifications on status changes (e.g. Resend)
-- Text search and sorting; cursor-based pagination
-- Run AI triage in the background (Vercel Queues / `after()`) and let agents re-run it
-- AI-suggested replies drawing on resolved tickets
-- Admin role to invite agents; password reset; rate limiting on auth routes
-- Attachments (Vercel Blob)
-- Tests (Vitest for services, Playwright for flows) and CI
+- Comment thread on tickets and internal agent notes
+- Assign tickets to specific agents and a "my queue" view
+- Email notifications on status changes
+- Text search, sorting and cursor-based pagination
+- Run AI triage in the background and let agents re-run it
+- AI-suggested replies based on resolved tickets
+- Admin role to invite agents, and password reset
+- File attachments
 - SLA timers and basic reporting

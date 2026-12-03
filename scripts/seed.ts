@@ -3,6 +3,11 @@ import mongoose from "mongoose";
 import { connectDB } from "../lib/db";
 import { User } from "../lib/models/User";
 import { Ticket } from "../lib/models/Ticket";
+import { RateLimit } from "../lib/models/RateLimit";
+
+try {
+  process.loadEnvFile(".env.local");
+} catch {}
 
 const DEMO_PASSWORD = "demo1234";
 
@@ -17,12 +22,13 @@ async function upsertUser(name: string, email: string, role: "customer" | "agent
 
 async function main() {
   await connectDB();
-  await Promise.all([User.syncIndexes(), Ticket.syncIndexes()]);
+  await Promise.all([User.syncIndexes(), Ticket.syncIndexes(), RateLimit.syncIndexes()]);
 
   const customer = await upsertUser("Casey Customer", "customer@demo.com", "customer");
   const agent = await upsertUser("Alex Agent", "agent@demo.com", "agent");
 
   await Ticket.deleteMany({ createdBy: customer._id });
+  await RateLimit.deleteMany({});
 
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000);
   const samples = [

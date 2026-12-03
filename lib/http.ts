@@ -6,6 +6,7 @@ export class AppError extends Error {
     public status: number,
     message: string,
     public details?: unknown,
+    public headers?: Record<string, string>,
   ) {
     super(message);
     this.name = "AppError";
@@ -18,7 +19,10 @@ export function json<T>(data: T, status = 200) {
 
 export function toErrorResponse(err: unknown) {
   if (err instanceof AppError) {
-    return NextResponse.json({ error: err.message, details: err.details }, { status: err.status });
+    return NextResponse.json(
+      { error: err.message, details: err.details },
+      { status: err.status, headers: err.headers },
+    );
   }
   if (err instanceof ZodError) {
     const fieldErrors: Record<string, string> = {};

@@ -21,3 +21,9 @@ npm-debug.log*
 
 AGENTS.md
 CLAUDE.md
+
+# test output
+test-results/
+playwright-report/
+blob-report/
+coverage/
