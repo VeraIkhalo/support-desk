@@ -34,3 +34,11 @@ export interface TicketListResponse {
   page: number;
   pageSize: number;
 }
+
+export interface CommentDTO {
+  id: string;
+  body: string;
+  internal: boolean;
+  author: { id: string; name: string; role: Role } | null;
+  createdAt: string;
+}

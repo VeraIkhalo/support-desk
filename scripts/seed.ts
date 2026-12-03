@@ -4,6 +4,7 @@ import { connectDB } from "../lib/db";
 import { User } from "../lib/models/User";
 import { Ticket } from "../lib/models/Ticket";
 import { RateLimit } from "../lib/models/RateLimit";
+import { Comment } from "../lib/models/Comment";
 
 try {
   process.loadEnvFile(".env.local");
@@ -22,12 +23,14 @@ async function upsertUser(name: string, email: string, role: "customer" | "agent
 
 async function main() {
   await connectDB();
-  await Promise.all([User.syncIndexes(), Ticket.syncIndexes(), RateLimit.syncIndexes()]);
+  await Promise.all([User.syncIndexes(), Ticket.syncIndexes(), RateLimit.syncIndexes(), Comment.syncIndexes()]);
 
   const customer = await upsertUser("Casey Customer", "customer@demo.com", "customer");
   const agent = await upsertUser("Alex Agent", "agent@demo.com", "agent");
 
-  await Ticket.deleteMany({ createdBy: customer._id });
+  const oldTickets = await Ticket.find({ createdBy: customer._id }).distinct("_id");
+  await Comment.deleteMany({ ticket: { $in: oldTickets } });
+  await Ticket.deleteMany({ _id: { $in: oldTickets } });
   await RateLimit.deleteMany({});
 
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3600_000);
@@ -71,8 +74,22 @@ async function main() {
   );
   await Ticket.collection.insertMany(docs);
 
+  const pdfTicket = docs[1]._id;
+  const resolvedTicket = docs[2]._id;
+  const conversation = [
+    { ticket: pdfTicket, author: agent._id, internal: false, createdAt: hoursAgo(19),
+      body: "Thanks for reporting this. Could you tell me which browser you are using and roughly how large the file is?" },
+    { ticket: pdfTicket, author: customer._id, internal: false, createdAt: hoursAgo(18),
+      body: "Chrome on Windows. The file is about 7MB." },
+    { ticket: pdfTicket, author: agent._id, internal: true, createdAt: hoursAgo(17),
+      body: "Reproduced with an 8MB file. Upload limit looks like 5MB in the API config, raising with the dev team." },
+    { ticket: resolvedTicket, author: agent._id, internal: false, createdAt: hoursAgo(70),
+      body: "You can change it under Settings > Account > Email. You will get a confirmation link at the new address." },
+  ];
+  await Comment.collection.insertMany(conversation.map((c) => ({ ...c, updatedAt: c.createdAt })));
+
   console.log(`✔ Seeded users: customer@demo.com, agent@demo.com (password: ${DEMO_PASSWORD})`);
-  console.log(`✔ Seeded ${samples.length} sample tickets`);
+  console.log(`✔ Seeded ${samples.length} sample tickets and ${conversation.length} comments`);
 }
 
 main()

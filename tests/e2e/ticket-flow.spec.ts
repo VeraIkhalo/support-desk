@@ -12,7 +12,7 @@ async function logOut(page: Page) {
   await expect(page).toHaveURL(/\/login/);
 }
 
-test("customer opens a ticket and an agent resolves it", async ({ page }) => {
+test("customer opens a ticket, agent replies and resolves it, customer reopens it", async ({ page }) => {
   const title = `Checkout button frozen ${Date.now()}`;
 
   await logIn(page, "customer@demo.com");
@@ -34,6 +34,15 @@ test("customer opens a ticket and an agent resolves it", async ({ page }) => {
   await page.getByRole("link", { name: title }).click();
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
+  await page.getByLabel("Reply").fill("Thanks, we are looking into it now.");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(page.getByText("Thanks, we are looking into it now.")).toBeVisible();
+
+  await page.getByLabel("Internal note (hidden from customer)").check();
+  await page.getByLabel("Internal note", { exact: true }).fill("Payment provider logs show a timeout.");
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByText("Payment provider logs show a timeout.")).toBeVisible();
+
   await page.getByLabel("Change status").selectOption("resolved");
   await expect(page.getByLabel("Change status")).toBeEnabled();
   await page.reload();
@@ -46,6 +55,15 @@ test("customer opens a ticket and an agent resolves it", async ({ page }) => {
   await logOut(page);
   await logIn(page, "customer@demo.com");
   await expect(page.getByRole("link", { name: new RegExp(title) }).getByText("Resolved")).toBeVisible();
+
+  await page.getByRole("link", { name: new RegExp(title) }).click();
+  await expect(page.getByText("Thanks, we are looking into it now.")).toBeVisible();
+  await expect(page.getByText("Payment provider logs show a timeout.")).toHaveCount(0);
+
+  await page.getByLabel("Reply").fill("It is still happening for me.");
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(page.getByText("It is still happening for me.")).toBeVisible();
+  await expect(page.getByRole("article").getByText("Open", { exact: true })).toBeVisible();
 });
 
 test("customers cannot reach the agent dashboard", async ({ page }) => {

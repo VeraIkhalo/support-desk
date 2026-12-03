@@ -5,6 +5,7 @@ import { useTicket } from "@/lib/hooks/use-tickets";
 import { CategoryBadge, PriorityBadge, StatusBadge } from "@/components/tickets/Badges";
 import AiSummary from "@/components/tickets/AiSummary";
 import StatusSelect from "@/components/tickets/StatusSelect";
+import CommentThread from "@/components/tickets/CommentThread";
 import LoadingState from "@/components/states/LoadingState";
 import ErrorState from "@/components/states/ErrorState";
 import { formatDate } from "@/lib/format";
@@ -27,31 +28,36 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
       ) : isError ? (
         <ErrorState message={error.message} onRetry={() => refetch()} />
       ) : (
-        <article className="card bg-base-100 shadow-sm">
-          <div className="card-body gap-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <h1 className="text-xl font-bold sm:text-2xl">{ticket.title}</h1>
-              {isAgent ? <StatusSelect id={ticket.id} status={ticket.status} /> : <StatusBadge status={ticket.status} />}
+        <>
+          <article className="card bg-base-100 shadow-sm">
+            <div className="card-body gap-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <h1 className="text-xl font-bold sm:text-2xl">{ticket.title}</h1>
+                {isAgent ? <StatusSelect id={ticket.id} status={ticket.status} /> : <StatusBadge status={ticket.status} />}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <PriorityBadge priority={ticket.priority} />
+                <CategoryBadge category={ticket.category} />
+              </div>
+
+              <AiSummary ticket={ticket} />
+
+              <div className="whitespace-pre-wrap break-words leading-relaxed">{ticket.description}</div>
+
+              <div className="divider my-0" />
+              <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <div><dt className="opacity-60">Opened by</dt><dd>{ticket.createdBy?.name || "—"} <span className="opacity-60">{ticket.createdBy?.email}</span></dd></div>
+                <div><dt className="opacity-60">Assigned to</dt><dd>{ticket.assignedTo?.name || "Unassigned"}</dd></div>
+                <div><dt className="opacity-60">Created</dt><dd>{formatDate(ticket.createdAt)}</dd></div>
+                <div><dt className="opacity-60">Last updated</dt><dd>{formatDate(ticket.updatedAt)}</dd></div>
+              </dl>
             </div>
-
-            <div className="flex flex-wrap gap-2">
-              <PriorityBadge priority={ticket.priority} />
-              <CategoryBadge category={ticket.category} />
-            </div>
-
-            <AiSummary ticket={ticket} />
-
-            <div className="whitespace-pre-wrap break-words leading-relaxed">{ticket.description}</div>
-
-            <div className="divider my-0" />
-            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="opacity-60">Opened by</dt><dd>{ticket.createdBy?.name || "—"} <span className="opacity-60">{ticket.createdBy?.email}</span></dd></div>
-              <div><dt className="opacity-60">Assigned to</dt><dd>{ticket.assignedTo?.name || "Unassigned"}</dd></div>
-              <div><dt className="opacity-60">Created</dt><dd>{formatDate(ticket.createdAt)}</dd></div>
-              <div><dt className="opacity-60">Last updated</dt><dd>{formatDate(ticket.updatedAt)}</dd></div>
-            </dl>
-          </div>
-        </article>
+          </article>
+          {me.data && (
+            <CommentThread ticketId={ticket.id} isAgent={isAgent} isResolved={ticket.status === "resolved"} />
+          )}
+        </>
       )}
     </div>
   );

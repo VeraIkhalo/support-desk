@@ -22,6 +22,7 @@ Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4
 - **Rate limiting**: login is limited to 10 attempts per 15 minutes per IP and sign-up to 5 per hour. Counters are stored in MongoDB with a TTL index, so limits hold across serverless instances. Blocked requests get a `429` with `Retry-After`.
 - **Customers** create tickets and only ever see their own.
 - **Agents** see every ticket, filter by status and priority, and move tickets between open, in progress and resolved. Picking up an unassigned ticket assigns it to that agent.
+- **Conversation**: customers and agents can reply on a ticket. Agents can also leave internal notes, which are filtered out on the server so customers never receive them. A customer reply on a resolved ticket reopens it.
 - **AI triage**: when a ticket is created it is saved first, then sent to the LLM with an 8 second timeout. The response is validated with Zod. If the call fails, times out or returns junk, the ticket is kept and marked `aiStatus: "failed"`.
 - **Access control**: `proxy.ts` guards pages and the tickets API, and every route handler checks the session and role again. Other customers' tickets return 404 rather than 403 so ids can't be probed.
 - Loading skeletons, empty states, error states with retry, and a responsive layout (table on desktop, cards on mobile).
@@ -33,19 +34,20 @@ app/
   api/auth/{register,login,logout,me}/route.ts
   api/tickets/route.ts            GET list (scoped by role, filters, pagination), POST create
   api/tickets/[id]/route.ts       GET one, PATCH status (agents)
+  api/tickets/[id]/comments/      GET thread, POST reply or internal note
   login/ register/                auth pages
   tickets/                        customer home: my tickets + new ticket form
   tickets/[id]/                   ticket detail (agents can change status)
   agent/                          agent dashboard with filters
 components/                       Navbar, AuthForm, tickets/*, states/*
 lib/
-  services/                       business logic: auth, tickets, AI triage, rate limiting
-  models/                         Mongoose models: User, Ticket, RateLimit
+  services/                       business logic: auth, tickets, comments, AI triage, rate limiting
+  models/                         Mongoose models: User, Ticket, Comment, RateLimit
   validators/                     Zod schemas
   auth/                           JWT signing/verification and cookie helpers
   db.ts                           cached Mongo connection for serverless
   http.ts                         AppError and consistent JSON errors
-  hooks/use-tickets.ts            TanStack Query hooks
+  hooks/                          TanStack Query hooks
 proxy.ts                          route protection
 scripts/seed.ts                   demo data
 tests/
@@ -84,8 +86,8 @@ npm run typecheck
 ```
 
 - **Unit**: Zod validators, JWT signing and tamper/expiry rejection, `proxy.ts` redirect rules, and AI response parsing with the provider mocked (valid JSON, code fences, unknown values, timeouts, junk output).
-- **Integration**: the auth, ticket and rate-limit services against a real in-memory MongoDB. Covers customers only seeing their own tickets, agent filters and pagination, status changes and assignment, the AI failure fallback, and rate-limit windows.
-- **End-to-end**: a customer opens a ticket, an agent finds and resolves it, and the customer sees it resolved. Also checks role redirects and login errors.
+- **Integration**: the auth, ticket, comment and rate-limit services against a real in-memory MongoDB. Covers customers only seeing their own tickets, agent filters and pagination, status changes and assignment, the AI failure fallback, internal notes staying hidden from customers, reopening on reply, and rate-limit windows.
+- **End-to-end**: a customer opens a ticket; an agent replies, adds an internal note and resolves it; the customer sees the reply but not the note, and their reply reopens the ticket. Also checks role redirects and login errors.
 
 The e2e tests run against a production build. Point them at a disposable database, never your real one:
 
@@ -105,8 +107,6 @@ GitHub Actions runs both suites on every push and pull request, with MongoDB as 
 | Customer | `customer@demo.com` | `demo1234` |
 | Agent | `agent@demo.com` | `demo1234` |
 
-The login page has buttons that fill these in.
-
 ## API
 
 | Method | Path | Who | Body / query |
@@ -119,12 +119,13 @@ The login page has buttons that fill these in.
 | POST | `/api/tickets` | customer | `{ title, description }` |
 | GET | `/api/tickets/:id` | owner or agent | – |
 | PATCH | `/api/tickets/:id` | agent | `{ status: "open" \| "in_progress" \| "resolved" }` |
+| GET | `/api/tickets/:id/comments` | owner or agent | internal notes are only returned to agents |
+| POST | `/api/tickets/:id/comments` | owner or agent | `{ body, internal? }` (`internal` is ignored for customers) |
 
 Errors are always `{ error: string, details?: Record<field, message> }`.
 
 ## Roadmap
 
-- Comment thread on tickets and internal agent notes
 - Assign tickets to specific agents and a "my queue" view
 - Email notifications on status changes
 - Text search, sorting and cursor-based pagination

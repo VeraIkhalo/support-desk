@@ -36,3 +36,11 @@ describe("ticket validators", () => {
     expect(listTicketsQuerySchema.safeParse({ pageSize: "500" }).success).toBe(false);
   });
 });
+
+describe("comment validator", () => {
+  it("rejects empty or whitespace-only messages", async () => {
+    const { createCommentSchema } = await import("@/lib/validators/comment");
+    expect(createCommentSchema.safeParse({ body: "   " }).success).toBe(false);
+    expect(createCommentSchema.parse({ body: " Hello " })).toEqual({ body: "Hello", internal: false });
+  });
+});

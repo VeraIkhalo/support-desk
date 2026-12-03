@@ -41,9 +41,6 @@ export default function AuthForm({ mode }: { mode: Mode }) {
     }
   }
 
-  function fillDemo(email: string) {
-    setForm({ name: "", email, password: "demo1234" });
-  }
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -97,15 +94,6 @@ export default function AuthForm({ mode }: { mode: Mode }) {
             </Link>
           </p>
 
-          {isLogin && (
-            <div className="rounded-box bg-base-200 p-3 text-sm">
-              <div className="mb-2 font-medium">Demo accounts <span className="opacity-60">(password: demo1234)</span></div>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn btn-xs" onClick={() => fillDemo("customer@demo.com")}>customer@demo.com</button>
-                <button type="button" className="btn btn-xs" onClick={() => fillDemo("agent@demo.com")}>agent@demo.com</button>
-              </div>
-            </div>
-          )}
         </form>
       </div>
     </div>
