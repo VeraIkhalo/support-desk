@@ -55,3 +55,15 @@ export interface TicketEventDTO {
 export interface ManagedUserDTO extends UserDTO {
   createdAt: string;
 }
+
+export type ChatSessionDTO =
+  | { status: "disabled" }
+  | { status: "waiting" }
+  | { status: "not_member"; assignee: string }
+  | {
+      status: "ready";
+      apiKey: string;
+      token: string;
+      user: { id: string; name: string };
+      channel: { type: string; id: string };
+    };

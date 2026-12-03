@@ -7,6 +7,7 @@ import { AppError } from "../http";
 import { triageTicket } from "./ai.service";
 import { recordTicketEvent } from "./ticket-event.service";
 import { findStaffMember } from "./user.service";
+import { syncTicketChannelSafely } from "./stream";
 import type { SessionPayload } from "../auth/jwt";
 import type { CreateTicketInput, ListTicketsQuery, UpdateTicketInput } from "../validators/ticket";
 import type { TicketDTO, TicketListResponse, UserRef } from "../types";
@@ -166,5 +167,7 @@ export async function updateTicket(user: SessionPayload, id: string, input: Upda
     );
   }
 
-  return toTicketDTO((await findPopulated(id))!);
+  const updated = toTicketDTO((await findPopulated(id))!);
+  if (nextAssignee?.id !== previousAssignee?.id) await syncTicketChannelSafely(updated);
+  return updated;
 }

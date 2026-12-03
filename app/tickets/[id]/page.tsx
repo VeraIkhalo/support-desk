@@ -9,6 +9,7 @@ import AiSummary from "@/components/tickets/AiSummary";
 import StatusSelect from "@/components/tickets/StatusSelect";
 import AssigneeSelect from "@/components/tickets/AssigneeSelect";
 import CommentThread from "@/components/tickets/CommentThread";
+import LiveChat from "@/components/tickets/LiveChat";
 import ActivityTimeline from "@/components/tickets/ActivityTimeline";
 import LoadingState from "@/components/states/LoadingState";
 import ErrorState from "@/components/states/ErrorState";
@@ -58,6 +59,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
               </dl>
             </div>
           </article>
+          {me.data && <LiveChat ticketId={ticket.id} assigneeId={ticket.assignedTo?.id ?? null} />}
           {me.data && (
             <CommentThread ticketId={ticket.id} isStaff={isStaff} isResolved={ticket.status === "resolved"} />
           )}
