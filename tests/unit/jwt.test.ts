@@ -33,7 +33,7 @@ describe("session tokens", () => {
       .setSubject("user-1")
       .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
       .sign(key);
-    const badRole = await new SignJWT({ role: "admin" })
+    const badRole = await new SignJWT({ role: "superuser" })
       .setProtectedHeader({ alg: "HS256" })
       .setSubject("user-1")
       .setExpirationTime("1h")

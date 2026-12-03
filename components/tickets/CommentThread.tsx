@@ -7,16 +7,16 @@ import ErrorState from "@/components/states/ErrorState";
 import type { CommentDTO } from "@/lib/types";
 
 function CommentItem({ comment }: { comment: CommentDTO }) {
-  const isAgent = comment.author?.role === "agent";
+  const isStaffAuthor = comment.author?.role === "agent" || comment.author?.role === "admin";
   return (
     <li
       className={`rounded-box p-4 ${
-        comment.internal ? "border border-dashed border-warning bg-warning/10" : isAgent ? "bg-primary/5" : "bg-base-200"
+        comment.internal ? "border border-dashed border-warning bg-warning/10" : isStaffAuthor ? "bg-primary/5" : "bg-base-200"
       }`}
     >
       <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">{comment.author?.name ?? "Deleted user"}</span>
-        {isAgent && <span className="badge badge-secondary badge-xs">agent</span>}
+        {isStaffAuthor && comment.author && <span className="badge badge-secondary badge-xs">{comment.author.role}</span>}
         {comment.internal && <span className="badge badge-warning badge-xs">internal note</span>}
         <span className="ml-auto text-xs opacity-60">{formatDate(comment.createdAt)}</span>
       </div>
@@ -27,11 +27,11 @@ function CommentItem({ comment }: { comment: CommentDTO }) {
 
 export default function CommentThread({
   ticketId,
-  isAgent,
+  isStaff,
   isResolved,
 }: {
   ticketId: string;
-  isAgent: boolean;
+  isStaff: boolean;
   isResolved: boolean;
 }) {
   const { data: comments, isPending, isError, error, refetch } = useComments(ticketId);
@@ -70,7 +70,7 @@ export default function CommentThread({
           <ErrorState message={error.message} onRetry={() => refetch()} />
         ) : comments.length === 0 ? (
           <p className="rounded-box bg-base-200 p-4 text-sm opacity-70">
-            {isAgent ? "No replies yet. Reply to the customer or leave an internal note." : "No replies yet. Add more details below if you need to."}
+            {isStaff ? "No replies yet. Reply to the customer or leave an internal note." : "No replies yet. Add more details below if you need to."}
           </p>
         ) : (
           <ul className="space-y-3">
@@ -98,7 +98,7 @@ export default function CommentThread({
             {fieldError && <span className="mt-1 block text-xs text-error">{fieldError}</span>}
           </label>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            {isAgent ? (
+            {isStaff ? (
               <label className="flex cursor-pointer items-center gap-2 text-sm">
                 <input
                   type="checkbox"

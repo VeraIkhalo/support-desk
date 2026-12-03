@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
-import { createTicket, getTicket, updateTicketStatus } from "@/lib/services/ticket.service";
+import { createTicket, getTicket, updateTicket } from "@/lib/services/ticket.service";
 import { addComment, listComments } from "@/lib/services/comment.service";
 
 vi.mock("@/lib/services/ai.service", () => ({ triageTicket: vi.fn() }));
@@ -63,7 +63,7 @@ describe("comments", () => {
 
   it("reopens a resolved ticket when the customer replies", async () => {
     const { customer, agent, ticket } = await setup();
-    await updateTicketStatus(agent.session, ticket.id, { status: "resolved" });
+    await updateTicket(agent.session, ticket.id, { status: "resolved" });
 
     await addComment(customer.session, ticket.id, { body: "Still broken for me.", internal: false });
     expect((await getTicket(customer.session, ticket.id)).status).toBe("open");
@@ -71,9 +71,20 @@ describe("comments", () => {
 
   it("does not reopen a resolved ticket when an agent adds a note", async () => {
     const { agent, ticket } = await setup();
-    await updateTicketStatus(agent.session, ticket.id, { status: "resolved" });
+    await updateTicket(agent.session, ticket.id, { status: "resolved" });
 
     await addComment(agent.session, ticket.id, { body: "Closing note", internal: true });
     expect((await getTicket(agent.session, ticket.id)).status).toBe("resolved");
+  });
+});
+
+describe("admin notes", () => {
+  it("lets admins write internal notes that customers cannot see", async () => {
+    const { customer, ticket } = await setup();
+    const admin = await createUser("admin");
+    await addComment(admin.session, ticket.id, { body: "Escalating to engineering", internal: true });
+
+    expect(await listComments(customer.session, ticket.id)).toHaveLength(0);
+    expect((await listComments(admin.session, ticket.id))[0]).toMatchObject({ internal: true });
   });
 });

@@ -49,3 +49,19 @@ describe("proxy route protection", () => {
     expect(location(await request("/login", "customer"))).toBe("/tickets");
   });
 });
+
+describe("admin routes", () => {
+  it("lets admins into the admin area and the agent dashboard", async () => {
+    expect((await request("/admin/users", "admin")).headers.get("location")).toBeNull();
+    expect((await request("/agent", "admin")).headers.get("location")).toBeNull();
+  });
+
+  it("keeps agents and customers out of the admin area", async () => {
+    expect(location(await request("/admin/users", "agent"))).toBe("/agent");
+    expect(location(await request("/admin/users", "customer"))).toBe("/tickets");
+  });
+
+  it("sends admins to the ticket dashboard after login", async () => {
+    expect(location(await request("/login", "admin"))).toBe("/agent");
+  });
+});

@@ -5,6 +5,7 @@ import { User } from "../lib/models/User";
 import { Ticket } from "../lib/models/Ticket";
 import { RateLimit } from "../lib/models/RateLimit";
 import { Comment } from "../lib/models/Comment";
+import { TicketEvent } from "../lib/models/TicketEvent";
 
 try {
   process.loadEnvFile(".env.local");
@@ -12,7 +13,7 @@ try {
 
 const DEMO_PASSWORD = "demo1234";
 
-async function upsertUser(name: string, email: string, role: "customer" | "agent") {
+async function upsertUser(name: string, email: string, role: "customer" | "agent" | "admin") {
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
   return User.findOneAndUpdate(
     { email },
@@ -23,13 +24,16 @@ async function upsertUser(name: string, email: string, role: "customer" | "agent
 
 async function main() {
   await connectDB();
-  await Promise.all([User.syncIndexes(), Ticket.syncIndexes(), RateLimit.syncIndexes(), Comment.syncIndexes()]);
+  await Promise.all([User.syncIndexes(), Ticket.syncIndexes(), RateLimit.syncIndexes(), Comment.syncIndexes(), TicketEvent.syncIndexes()]);
 
   const customer = await upsertUser("Casey Customer", "customer@demo.com", "customer");
   const agent = await upsertUser("Alex Agent", "agent@demo.com", "agent");
+  const secondAgent = await upsertUser("Jordan Agent", "agent2@demo.com", "agent");
+  const admin = await upsertUser("Avery Admin", "admin@demo.com", "admin");
 
   const oldTickets = await Ticket.find({ createdBy: customer._id }).distinct("_id");
   await Comment.deleteMany({ ticket: { $in: oldTickets } });
+  await TicketEvent.deleteMany({ ticket: { $in: oldTickets } });
   await Ticket.deleteMany({ _id: { $in: oldTickets } });
   await RateLimit.deleteMany({});
 
@@ -59,7 +63,7 @@ async function main() {
     {
       title: "Dark mode for the dashboard",
       description: "Would love a dark theme option — I work late and the white background is harsh.",
-      status: "open", priority: "low", category: "feature_request",
+      status: "open", priority: "low", category: "feature_request", assignedTo: secondAgent._id,
       aiSummary: "Request to add a dark mode theme to the dashboard.",
       createdAt: hoursAgo(30),
     },
@@ -88,7 +92,19 @@ async function main() {
   ];
   await Comment.collection.insertMany(conversation.map((c) => ({ ...c, updatedAt: c.createdAt })));
 
-  console.log(`✔ Seeded users: customer@demo.com, agent@demo.com (password: ${DEMO_PASSWORD})`);
+  const created = docs.map((d) => ({ ticket: d._id, actor: customer._id, type: "created", from: null, to: null, createdAt: d.createdAt }));
+  const history = [
+    { ticket: pdfTicket, actor: agent._id, type: "assigned", from: null, to: "Alex Agent", createdAt: hoursAgo(19.5) },
+    { ticket: pdfTicket, actor: agent._id, type: "status_changed", from: "Open", to: "In progress", createdAt: hoursAgo(19.5) },
+    { ticket: pdfTicket, actor: agent._id, type: "note_added", from: null, to: null, createdAt: hoursAgo(17) },
+    { ticket: docs[3]._id, actor: admin._id, type: "assigned", from: null, to: "Jordan Agent", createdAt: hoursAgo(29) },
+    { ticket: resolvedTicket, actor: admin._id, type: "assigned", from: null, to: "Alex Agent", createdAt: hoursAgo(71) },
+    { ticket: resolvedTicket, actor: agent._id, type: "status_changed", from: "Open", to: "Resolved", createdAt: hoursAgo(69) },
+  ];
+  await TicketEvent.collection.insertMany([...created, ...history]);
+
+
+  console.log(`✔ Seeded users: customer@demo.com, agent@demo.com, agent2@demo.com, admin@demo.com (password: ${DEMO_PASSWORD})`);
   console.log(`✔ Seeded ${samples.length} sample tickets and ${conversation.length} comments`);
 }
 

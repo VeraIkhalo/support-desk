@@ -1,4 +1,4 @@
-import type { AiStatus, Role, TicketCategory, TicketPriority, TicketStatus } from "./constants";
+import type { AiStatus, Role, TicketCategory, TicketEventType, TicketPriority, TicketStatus } from "./constants";
 
 export interface UserDTO {
   id: string;
@@ -40,5 +40,18 @@ export interface CommentDTO {
   body: string;
   internal: boolean;
   author: { id: string; name: string; role: Role } | null;
+  createdAt: string;
+}
+
+export interface TicketEventDTO {
+  id: string;
+  type: TicketEventType;
+  actor: { id: string; name: string; role: Role } | null;
+  from: string | null;
+  to: string | null;
+  createdAt: string;
+}
+
+export interface ManagedUserDTO extends UserDTO {
   createdAt: string;
 }

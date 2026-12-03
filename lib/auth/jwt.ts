@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import type { Role } from "../constants";
+import { ROLES, type Role } from "../constants";
 
 export const SESSION_COOKIE = "sd_session";
 export const SESSION_MAX_AGE = 60 * 60 * 24 * 7;
@@ -32,10 +32,10 @@ export async function verifySession(token: string | undefined): Promise<SessionP
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, getKey(), { algorithms: ["HS256"] });
-    if (!payload.sub || (payload.role !== "customer" && payload.role !== "agent")) return null;
+    if (!payload.sub || !ROLES.includes(payload.role as Role)) return null;
     return {
       sub: payload.sub,
-      role: payload.role,
+      role: payload.role as Role,
       name: String(payload.name ?? ""),
       email: String(payload.email ?? ""),
     };

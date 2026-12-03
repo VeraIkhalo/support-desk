@@ -12,9 +12,9 @@ import Pagination from "@/components/tickets/Pagination";
 import { timeAgo } from "@/lib/format";
 
 export default function AgentDashboard() {
-  const [filters, setFilters] = useState<TicketFilters>({ status: "", priority: "", page: 1 });
+  const [filters, setFilters] = useState<TicketFilters>({ status: "", priority: "", assignee: "", page: 1 });
   const { data, isPending, isError, error, refetch, isFetching } = useTickets(filters);
-  const hasFilters = Boolean(filters.status || filters.priority);
+  const hasFilters = Boolean(filters.status || filters.priority || filters.assignee);
 
   return (
     <div className="space-y-4">
@@ -45,8 +45,18 @@ export default function AgentDashboard() {
             <option value="">All priorities</option>
             {TICKET_PRIORITIES.map((p) => <option key={p} value={p} className="capitalize">{p}</option>)}
           </select>
+          <select
+            aria-label="Filter by assignee"
+            className="select select-sm w-40"
+            value={filters.assignee}
+            onChange={(e) => setFilters((f) => ({ ...f, assignee: e.target.value as TicketFilters["assignee"], page: 1 }))}
+          >
+            <option value="">Anyone</option>
+            <option value="me">Assigned to me</option>
+            <option value="unassigned">Unassigned</option>
+          </select>
           {hasFilters && (
-            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: "", priority: "", page: 1 })}>Clear</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: "", priority: "", assignee: "", page: 1 })}>Clear</button>
           )}
         </div>
       </div>
@@ -58,7 +68,7 @@ export default function AgentDashboard() {
       ) : data.tickets.length === 0 ? (
         <EmptyState
           title={hasFilters ? "No tickets match these filters" : "No tickets yet"}
-          message={hasFilters ? "Try a different status or priority." : "New customer tickets will appear here."}
+          message={hasFilters ? "Try different filters." : "New customer tickets will appear here."}
         />
       ) : (
         <>
@@ -68,6 +78,7 @@ export default function AgentDashboard() {
                 <tr>
                   <th>Ticket</th>
                   <th>Customer</th>
+                  <th>Assignee</th>
                   <th>Priority</th>
                   <th>Status</th>
                   <th className="text-right">Created</th>
@@ -85,6 +96,7 @@ export default function AgentDashboard() {
                       <div>{t.createdBy?.name}</div>
                       <div className="text-xs opacity-60">{t.createdBy?.email}</div>
                     </td>
+                    <td className="text-sm">{t.assignedTo?.name ?? <span className="opacity-50">Unassigned</span>}</td>
                     <td><PriorityBadge priority={t.priority} /></td>
                     <td><StatusSelect id={t.id} status={t.status} size="xs" /></td>
                     <td className="whitespace-nowrap text-right text-xs opacity-70">{timeAgo(t.createdAt)}</td>
@@ -105,7 +117,7 @@ export default function AgentDashboard() {
                     <CategoryBadge category={t.category} />
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs opacity-80">
-                    <span>{t.createdBy?.name} · {timeAgo(t.createdAt)}</span>
+                    <span>{t.createdBy?.name} · {timeAgo(t.createdAt)} · {t.assignedTo?.name ?? "Unassigned"}</span>
                     <StatusSelect id={t.id} status={t.status} size="xs" />
                   </div>
                 </div>

@@ -85,3 +85,50 @@ test("wrong password shows an error", async ({ page }) => {
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Invalid email or password" })).toBeVisible();
 });
+
+test("agent assigns a ticket to themselves and sees it in their queue and the activity log", async ({ page }) => {
+  await logIn(page, "agent2@demo.com");
+  await expect(page).toHaveURL(/\/agent$/);
+
+  await page.getByRole("link", { name: "Charged twice for my subscription" }).click();
+  await page.getByRole("button", { name: "Assign to me" }).click();
+  await expect(page.getByLabel("Assign ticket")).toHaveValue(/[a-f0-9]{24}/);
+  await expect(page.getByText("Jordan Agent picked up the ticket")).toBeVisible();
+
+  await page.getByRole("link", { name: "← Back" }).click();
+  await page.getByLabel("Filter by assignee").selectOption("me");
+  await expect(page.getByRole("link", { name: "Charged twice for my subscription" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "App crashes when uploading a PDF" })).toHaveCount(0);
+});
+
+test("admin promotes a new user to agent", async ({ page }) => {
+  const email = `newhire${Date.now()}@test.com`;
+  await page.goto("/register");
+  await page.getByLabel("Name").fill("New Hire");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("password123");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/tickets$/);
+  await logOut(page);
+
+  await logIn(page, "admin@demo.com");
+  await page.getByRole("link", { name: "Users" }).click();
+  await page.getByLabel("Search users").fill("newhire");
+  await page.getByLabel(`Role for ${email}`).selectOption("agent");
+  await expect(page.getByLabel(`Role for ${email}`)).toBeEnabled();
+  await logOut(page);
+
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill("password123");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page).toHaveURL(/\/agent$/);
+});
+
+test("agents cannot open the admin area", async ({ page }) => {
+  await logIn(page, "agent@demo.com");
+  await expect(page).toHaveURL(/\/agent$/);
+  await expect(page.getByRole("link", { name: "Users" })).toHaveCount(0);
+  await page.goto("/admin/users");
+  await expect(page).toHaveURL(/\/agent$/);
+});

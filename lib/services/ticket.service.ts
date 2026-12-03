@@ -5,10 +5,12 @@ import { Ticket, type TicketFields } from "../models/Ticket";
 import "../models/User";
 import { AppError } from "../http";
 import { triageTicket } from "./ai.service";
+import { recordTicketEvent } from "./ticket-event.service";
+import { findStaffMember } from "./user.service";
 import type { SessionPayload } from "../auth/jwt";
 import type { CreateTicketInput, ListTicketsQuery, UpdateTicketInput } from "../validators/ticket";
 import type { TicketDTO, TicketListResponse, UserRef } from "../types";
-import type { AiStatus, TicketCategory, TicketPriority, TicketStatus } from "../constants";
+import { STATUS_LABELS, isStaff, type AiStatus, type TicketCategory, type TicketPriority, type TicketStatus } from "../constants";
 
 const USER_FIELDS = "name email";
 
@@ -64,6 +66,7 @@ export async function createTicket(user: SessionPayload, input: CreateTicketInpu
     description: input.description,
     createdBy: new Types.ObjectId(user.sub),
   });
+  await recordTicketEvent({ ticketId: ticket._id, actorId: user.sub, type: "created" });
 
   const triage = await triageTicket(input.title, input.description);
   await Ticket.updateOne(
@@ -84,6 +87,9 @@ export async function listTickets(user: SessionPayload, query: ListTicketsQuery)
   if (user.role === "customer") filter.createdBy = new Types.ObjectId(user.sub);
   if (query.status) filter.status = query.status;
   if (query.priority) filter.priority = query.priority;
+  if (query.assignee === "me") filter.assignedTo = new Types.ObjectId(user.sub);
+  else if (query.assignee === "unassigned") filter.assignedTo = null;
+  else if (query.assignee && isStaff(user.role)) filter.assignedTo = new Types.ObjectId(query.assignee);
 
   const skip = (query.page - 1) * query.pageSize;
   const [docs, total] = await Promise.all([
@@ -112,23 +118,53 @@ export async function getTicket(user: SessionPayload, id: string): Promise<Ticke
   return toTicketDTO(ticket);
 }
 
-export async function updateTicketStatus(
-  user: SessionPayload,
-  id: string,
-  input: UpdateTicketInput,
-): Promise<TicketDTO> {
-  if (user.role !== "agent") throw new AppError(403, "Only agents can update tickets");
+export async function updateTicket(user: SessionPayload, id: string, input: UpdateTicketInput): Promise<TicketDTO> {
+  if (!isStaff(user.role)) throw new AppError(403, "Only agents and admins can update tickets");
   assertObjectId(id);
   await connectDB();
 
-  const ticket = await Ticket.findById(id);
+  const ticket = await Ticket.findById(id).populate<{ assignedTo: PopulatedUser | null }>("assignedTo", USER_FIELDS);
   if (!ticket) throw new AppError(404, "Ticket not found");
 
-  ticket.status = input.status;
-  if (input.status === "in_progress" && !ticket.assignedTo) {
-    ticket.assignedTo = new Types.ObjectId(user.sub);
+  const previousStatus = ticket.status as TicketStatus;
+  const previousAssignee = ticket.assignedTo ? { id: String(ticket.assignedTo._id), name: ticket.assignedTo.name } : null;
+
+  let nextAssignee = previousAssignee;
+  if (input.assignedTo !== undefined) {
+    if (input.assignedTo === null) {
+      nextAssignee = null;
+    } else {
+      const staff = await findStaffMember(input.assignedTo);
+      if (!staff) throw new AppError(400, "Tickets can only be assigned to agents or admins");
+      nextAssignee = staff;
+    }
   }
-  await ticket.save();
+  if (input.status === "in_progress" && !nextAssignee && input.assignedTo === undefined) {
+    nextAssignee = { id: user.sub, name: user.name };
+  }
+
+  const nextStatus = input.status ?? previousStatus;
+  await Ticket.updateOne(
+    { _id: id },
+    { status: nextStatus, assignedTo: nextAssignee ? new Types.ObjectId(nextAssignee.id) : null },
+  );
+
+  if (nextStatus !== previousStatus) {
+    await recordTicketEvent({
+      ticketId: id,
+      actorId: user.sub,
+      type: "status_changed",
+      from: STATUS_LABELS[previousStatus],
+      to: STATUS_LABELS[nextStatus],
+    });
+  }
+  if (nextAssignee?.id !== previousAssignee?.id) {
+    await recordTicketEvent(
+      nextAssignee
+        ? { ticketId: id, actorId: user.sub, type: "assigned", from: previousAssignee?.name, to: nextAssignee.name }
+        : { ticketId: id, actorId: user.sub, type: "unassigned", from: previousAssignee?.name },
+    );
+  }
 
   return toTicketDTO((await findPopulated(id))!);
 }

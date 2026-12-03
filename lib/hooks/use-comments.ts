@@ -26,6 +26,7 @@ export function useAddComment(ticketId: string) {
       qc.setQueryData<CommentDTO[]>(commentKeys.list(ticketId), (old) => [...(old ?? []), comment]);
       qc.invalidateQueries({ queryKey: ticketKeys.detail(ticketId) });
       qc.invalidateQueries({ queryKey: ["tickets", "list"] });
+      qc.invalidateQueries({ queryKey: ticketKeys.events(ticketId) });
     },
   });
 }

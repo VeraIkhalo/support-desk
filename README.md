@@ -18,11 +18,13 @@ Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4
 
 ## Features
 
-- **Auth**: register, login and logout. The JWT lives in an `httpOnly`, `SameSite=Lax` cookie that is `Secure` in production. Passwords are hashed with bcrypt. Public sign-up creates customers; agent accounts are provisioned separately.
+- **Auth**: register, login and logout. The JWT lives in an `httpOnly`, `SameSite=Lax` cookie that is `Secure` in production. Passwords are hashed with bcrypt. Public sign-up creates customers. Every API request re-reads the user's role from the database, so role changes and removed accounts take effect immediately instead of waiting for the token to expire.
 - **Rate limiting**: login is limited to 10 attempts per 15 minutes per IP and sign-up to 5 per hour. Counters are stored in MongoDB with a TTL index, so limits hold across serverless instances. Blocked requests get a `429` with `Retry-After`.
+- **Roles**: customers, agents and admins. Admins can do everything agents can, plus manage users and change roles from the Users page. Admins can't change their own role and the last admin can't be demoted.
 - **Customers** create tickets and only ever see their own.
-- **Agents** see every ticket, filter by status and priority, and move tickets between open, in progress and resolved. Picking up an unassigned ticket assigns it to that agent.
-- **Conversation**: customers and agents can reply on a ticket. Agents can also leave internal notes, which are filtered out on the server so customers never receive them. A customer reply on a resolved ticket reopens it.
+- **Agents** see every ticket, filter by status, priority and assignee ("Assigned to me", "Unassigned"), assign tickets to themselves or other staff, and move tickets between open, in progress and resolved. Moving an unassigned ticket to in progress assigns it to you.
+- **Activity history**: every ticket has a staff-only timeline of who created it, assigned it, changed its status or added an internal note.
+- **Conversation**: customers and agents can reply on a ticket. Agents and admins can also leave internal notes, which are filtered out on the server so customers never receive them. A customer reply on a resolved ticket reopens it.
 - **AI triage**: when a ticket is created it is saved first, then sent to the LLM with an 8 second timeout. The response is validated with Zod. If the call fails, times out or returns junk, the ticket is kept and marked `aiStatus: "failed"`.
 - **Access control**: `proxy.ts` guards pages and the tickets API, and every route handler checks the session and role again. Other customers' tickets return 404 rather than 403 so ids can't be probed.
 - Loading skeletons, empty states, error states with retry, and a responsive layout (table on desktop, cards on mobile).
@@ -33,16 +35,19 @@ Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4
 app/
   api/auth/{register,login,logout,me}/route.ts
   api/tickets/route.ts            GET list (scoped by role, filters, pagination), POST create
-  api/tickets/[id]/route.ts       GET one, PATCH status (agents)
+  api/tickets/[id]/route.ts       GET one, PATCH status/assignee (staff)
   api/tickets/[id]/comments/      GET thread, POST reply or internal note
+  api/tickets/[id]/events/        GET activity timeline (staff)
+  api/users/                      list users, change roles (admin), assignable staff
   login/ register/                auth pages
   tickets/                        customer home: my tickets + new ticket form
   tickets/[id]/                   ticket detail (agents can change status)
-  agent/                          agent dashboard with filters
+  agent/                          staff ticket dashboard with filters
+  admin/users/                    admin user management
 components/                       Navbar, AuthForm, tickets/*, states/*
 lib/
-  services/                       business logic: auth, tickets, comments, AI triage, rate limiting
-  models/                         Mongoose models: User, Ticket, Comment, RateLimit
+  services/                       business logic: auth, users, tickets, comments, activity, AI triage, rate limiting
+  models/                         Mongoose models: User, Ticket, Comment, TicketEvent, RateLimit
   validators/                     Zod schemas
   auth/                           JWT signing/verification and cookie helpers
   db.ts                           cached Mongo connection for serverless
@@ -106,6 +111,8 @@ GitHub Actions runs both suites on every push and pull request, with MongoDB as 
 | --- | --- | --- |
 | Customer | `customer@demo.com` | `demo1234` |
 | Agent | `agent@demo.com` | `demo1234` |
+| Agent | `agent2@demo.com` | `demo1234` |
+| Admin | `admin@demo.com` | `demo1234` |
 
 ## API
 
@@ -115,22 +122,27 @@ GitHub Actions runs both suites on every push and pull request, with MongoDB as 
 | POST | `/api/auth/login` | public | `{ email, password }` |
 | POST | `/api/auth/logout` | any | – |
 | GET | `/api/auth/me` | signed in | – |
-| GET | `/api/tickets` | signed in | `?status=&priority=&page=&pageSize=` (customers only get their own) |
+| GET | `/api/tickets` | signed in | `?status=&priority=&assignee=me\|unassigned&page=&pageSize=` (customers only get their own) |
 | POST | `/api/tickets` | customer | `{ title, description }` |
-| GET | `/api/tickets/:id` | owner or agent | – |
-| PATCH | `/api/tickets/:id` | agent | `{ status: "open" \| "in_progress" \| "resolved" }` |
-| GET | `/api/tickets/:id/comments` | owner or agent | internal notes are only returned to agents |
-| POST | `/api/tickets/:id/comments` | owner or agent | `{ body, internal? }` (`internal` is ignored for customers) |
+| GET | `/api/tickets/:id` | owner or staff | – |
+| PATCH | `/api/tickets/:id` | staff | `{ status?, assignedTo? }` (`assignedTo` is a staff user id or `null`) |
+| GET | `/api/tickets/:id/comments` | owner or staff | internal notes are only returned to staff |
+| POST | `/api/tickets/:id/comments` | owner or staff | `{ body, internal? }` (`internal` is ignored for customers) |
+| GET | `/api/tickets/:id/events` | staff | activity timeline |
+| GET | `/api/users` | admin | `?role=&q=` |
+| PATCH | `/api/users/:id` | admin | `{ role }` |
+| GET | `/api/users/assignable` | staff | agents and admins who can be assigned tickets |
+
+"Staff" means agents and admins.
 
 Errors are always `{ error: string, details?: Record<field, message> }`.
 
 ## Roadmap
 
-- Assign tickets to specific agents and a "my queue" view
 - Email notifications on status changes
 - Text search, sorting and cursor-based pagination
 - Run AI triage in the background and let agents re-run it
 - AI-suggested replies based on resolved tickets
-- Admin role to invite agents, and password reset
+- Password reset
 - File attachments
 - SLA timers and basic reporting

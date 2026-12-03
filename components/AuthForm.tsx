@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { api, ApiError } from "@/lib/api-client";
 import type { UserDTO } from "@/lib/types";
+import { homePathFor } from "@/lib/constants";
 
 type Mode = "login" | "register";
 
@@ -26,7 +27,7 @@ export default function AuthForm({ mode }: { mode: Mode }) {
       const body = isLogin ? { email: form.email, password: form.password } : form;
       const { user } = await api<{ user: UserDTO }>(`/api/auth/${mode}`, { method: "POST", json: body });
       const next = params.get("next");
-      const fallback = user.role === "agent" ? "/agent" : "/tickets";
+      const fallback = homePathFor(user.role);
       const target = next && next.startsWith("/") && !next.startsWith("//") ? next : fallback;
       router.replace(target);
       router.refresh();

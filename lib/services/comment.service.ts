@@ -4,10 +4,11 @@ import { Comment } from "../models/Comment";
 import { Ticket } from "../models/Ticket";
 import "../models/User";
 import { getTicket } from "./ticket.service";
+import { recordTicketEvent } from "./ticket-event.service";
 import type { SessionPayload } from "../auth/jwt";
 import type { CreateCommentInput } from "../validators/comment";
 import type { CommentDTO } from "../types";
-import type { Role } from "../constants";
+import { STATUS_LABELS, isStaff, type Role } from "../constants";
 
 type PopulatedAuthor = { _id: Types.ObjectId; name: string; role: string };
 type LeanComment = {
@@ -52,7 +53,7 @@ export async function addComment(
 ): Promise<CommentDTO> {
   const ticket = await getTicket(user, ticketId);
 
-  const internal = user.role === "agent" ? input.internal : false;
+  const internal = isStaff(user.role) ? input.internal : false;
   const comment = await Comment.create({
     ticket: new Types.ObjectId(ticketId),
     author: new Types.ObjectId(user.sub),
@@ -60,8 +61,19 @@ export async function addComment(
     internal,
   });
 
+  if (internal) {
+    await recordTicketEvent({ ticketId, actorId: user.sub, type: "note_added" });
+  }
+
   if (user.role === "customer" && ticket.status === "resolved") {
     await Ticket.updateOne({ _id: ticketId }, { status: "open" });
+    await recordTicketEvent({
+      ticketId,
+      actorId: user.sub,
+      type: "status_changed",
+      from: STATUS_LABELS.resolved,
+      to: STATUS_LABELS.open,
+    });
   } else {
     await Ticket.updateOne({ _id: ticketId }, { $currentDate: { updatedAt: true } }, { timestamps: false });
   }

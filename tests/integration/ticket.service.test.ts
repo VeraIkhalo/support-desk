@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
-import { createTicket, getTicket, listTickets, updateTicketStatus } from "@/lib/services/ticket.service";
+import { createTicket, getTicket, listTickets, updateTicket } from "@/lib/services/ticket.service";
 import { Ticket } from "@/lib/models/Ticket";
 
 vi.mock("@/lib/services/ai.service", () => ({ triageTicket: vi.fn() }));
@@ -67,7 +67,7 @@ describe("listTickets", () => {
     const urgent = await createTicket(customer.session, input);
     mockedTriage.mockResolvedValue({ category: "general", urgency: "low", summary: "Question." });
     await createTicket(customer.session, { ...input, title: "Quick question" });
-    await updateTicketStatus(agent.session, urgent.id, { status: "resolved" });
+    await updateTicket(agent.session, urgent.id, { status: "resolved" });
 
     expect((await listTickets(agent.session, query)).total).toBe(2);
     expect((await listTickets(agent.session, { ...query, priority: "high" })).total).toBe(1);
@@ -103,17 +103,17 @@ describe("getTicket", () => {
   });
 });
 
-describe("updateTicketStatus", () => {
+describe("updateTicket", () => {
   it("lets agents move a ticket through its statuses and assigns it on pickup", async () => {
     const customer = await createUser("customer");
     const agent = await createUser("agent");
     const ticket = await createTicket(customer.session, input);
 
-    const inProgress = await updateTicketStatus(agent.session, ticket.id, { status: "in_progress" });
+    const inProgress = await updateTicket(agent.session, ticket.id, { status: "in_progress" });
     expect(inProgress.status).toBe("in_progress");
     expect(inProgress.assignedTo?.email).toBe(agent.session.email);
 
-    const resolved = await updateTicketStatus(agent.session, ticket.id, { status: "resolved" });
+    const resolved = await updateTicket(agent.session, ticket.id, { status: "resolved" });
     expect(resolved.status).toBe("resolved");
   });
 
@@ -123,16 +123,16 @@ describe("updateTicketStatus", () => {
     const second = await createUser("agent");
     const ticket = await createTicket(customer.session, input);
 
-    await updateTicketStatus(first.session, ticket.id, { status: "in_progress" });
-    await updateTicketStatus(second.session, ticket.id, { status: "open" });
-    const again = await updateTicketStatus(second.session, ticket.id, { status: "in_progress" });
+    await updateTicket(first.session, ticket.id, { status: "in_progress" });
+    await updateTicket(second.session, ticket.id, { status: "open" });
+    const again = await updateTicket(second.session, ticket.id, { status: "in_progress" });
     expect(again.assignedTo?.email).toBe(first.session.email);
   });
 
   it("does not let customers change status", async () => {
     const customer = await createUser("customer");
     const ticket = await createTicket(customer.session, input);
-    await expect(updateTicketStatus(customer.session, ticket.id, { status: "resolved" })).rejects.toMatchObject({
+    await expect(updateTicket(customer.session, ticket.id, { status: "resolved" })).rejects.toMatchObject({
       status: 403,
     });
   });
