@@ -23,6 +23,7 @@ export const listTicketsQuerySchema = z.object({
   status: z.enum(TICKET_STATUSES).optional(),
   priority: z.enum(TICKET_PRIORITIES).optional(),
   assignee: z.union([z.enum(["me", "unassigned"]), objectId]).optional(),
+  sla: z.enum(["breached", "at_risk"]).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });

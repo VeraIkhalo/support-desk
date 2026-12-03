@@ -11,6 +11,7 @@ import AssigneeSelect from "@/components/tickets/AssigneeSelect";
 import CommentThread from "@/components/tickets/CommentThread";
 import LiveChat from "@/components/tickets/LiveChat";
 import ActivityTimeline from "@/components/tickets/ActivityTimeline";
+import SlaBadge from "@/components/tickets/SlaBadge";
 import LoadingState from "@/components/states/LoadingState";
 import ErrorState from "@/components/states/ErrorState";
 import { formatDate } from "@/lib/format";
@@ -41,6 +42,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
               <div className="flex flex-wrap gap-2">
                 <PriorityBadge priority={ticket.priority} />
                 <CategoryBadge category={ticket.category} />
+                {isStaff && <SlaBadge ticket={ticket} showMet />}
               </div>
 
               <AiSummary ticket={ticket} />

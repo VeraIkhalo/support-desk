@@ -9,7 +9,7 @@ try {
 async function main() {
   await connectDB();
   const timings = await backfillTicketTimings();
-  console.log(`✔ First response times set on ${timings.firstResponse} tickets, resolution times on ${timings.resolved}`);
+  console.log(`✔ First response times set on ${timings.firstResponse} tickets, resolution times on ${timings.resolved}, SLA deadlines on ${timings.sla}`);
 }
 
 main()

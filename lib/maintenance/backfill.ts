@@ -2,11 +2,13 @@ import { Types } from "mongoose";
 import { Ticket } from "../models/Ticket";
 import { Comment } from "../models/Comment";
 import { TicketEvent } from "../models/TicketEvent";
-import { STAFF_ROLES, STATUS_LABELS } from "../constants";
+import { STAFF_ROLES, STATUS_LABELS, TICKET_PRIORITIES } from "../constants";
+import { SLA_AT_RISK_SHARE, SLA_TARGET_MS } from "../sla";
 
 export interface BackfillResult {
   firstResponse: number;
   resolved: number;
+  sla: number;
 }
 
 export async function backfillTicketTimings(): Promise<BackfillResult> {
@@ -46,5 +48,20 @@ export async function backfillTicketTimings(): Promise<BackfillResult> {
     resolved = result.modifiedCount;
   }
 
-  return { firstResponse, resolved };
+  const target = {
+    $switch: {
+      branches: TICKET_PRIORITIES.map((p) => ({ case: { $eq: ["$priority", p] }, then: SLA_TARGET_MS[p] })),
+      default: SLA_TARGET_MS.medium,
+    },
+  };
+  const slaResult = await Ticket.collection.updateMany({ slaDueAt: null }, [
+    {
+      $set: {
+        slaDueAt: { $add: ["$createdAt", target] },
+        slaAtRiskAt: { $add: ["$createdAt", { $multiply: [target, SLA_AT_RISK_SHARE] }] },
+      },
+    },
+  ]);
+
+  return { firstResponse, resolved, sla: slaResult.modifiedCount };
 }

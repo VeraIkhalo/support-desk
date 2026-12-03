@@ -8,6 +8,8 @@ import { triageTicket } from "./ai.service";
 import { recordTicketEvent } from "./ticket-event.service";
 import { findStaffMember } from "./user.service";
 import { syncTicketChannelSafely } from "./stream";
+import { slaDeadlines } from "../sla";
+import { notifySafely } from "./notification.service";
 import type { SessionPayload } from "../auth/jwt";
 import type { CreateTicketInput, ListTicketsQuery, UpdateTicketInput } from "../validators/ticket";
 import type { TicketDTO, TicketListResponse, UserRef } from "../types";
@@ -44,6 +46,8 @@ function toTicketDTO(t: LeanTicket): TicketDTO {
     assignedTo: toUserRef(t.assignedTo),
     firstResponseAt: t.firstResponseAt ? new Date(t.firstResponseAt).toISOString() : null,
     resolvedAt: t.resolvedAt ? new Date(t.resolvedAt).toISOString() : null,
+    slaDueAt: t.slaDueAt ? new Date(t.slaDueAt).toISOString() : null,
+    slaAtRiskAt: t.slaAtRiskAt ? new Date(t.slaAtRiskAt).toISOString() : null,
     createdAt: new Date(t.createdAt).toISOString(),
     updatedAt: new Date(t.updatedAt).toISOString(),
   };
@@ -72,15 +76,36 @@ export async function createTicket(user: SessionPayload, input: CreateTicketInpu
   await recordTicketEvent({ ticketId: ticket._id, actorId: user.sub, type: "created" });
 
   const triage = await triageTicket(input.title, input.description);
+  const priority = (triage?.urgency ?? ticket.priority) as TicketPriority;
   await Ticket.updateOne(
     { _id: ticket._id },
-    triage
-      ? { category: triage.category, priority: triage.urgency, aiSummary: triage.summary, aiStatus: "completed" }
-      : { aiStatus: "failed" },
+    {
+      ...(triage
+        ? { category: triage.category, priority, aiSummary: triage.summary, aiStatus: "completed" }
+        : { aiStatus: "failed" }),
+      ...slaDeadlines(ticket.createdAt, priority),
+    },
   );
 
   const saved = await findPopulated(String(ticket._id));
   return toTicketDTO(saved!);
+}
+
+export function quoteTitle(title: string): string {
+  return `"${title.length > 80 ? `${title.slice(0, 77)}...` : title}"`;
+}
+
+export function slaFilter(sla: "breached" | "at_risk", now: Date): QueryFilter<TicketFields> {
+  if (sla === "at_risk") {
+    return { firstResponseAt: null, resolvedAt: null, slaAtRiskAt: { $lte: now }, slaDueAt: { $gt: now } };
+  }
+  return {
+    slaDueAt: { $ne: null },
+    $or: [
+      { firstResponseAt: null, resolvedAt: null, slaDueAt: { $lte: now } },
+      { $expr: { $gt: [{ $ifNull: ["$firstResponseAt", "$resolvedAt"] }, "$slaDueAt"] } },
+    ],
+  };
 }
 
 export async function listTickets(user: SessionPayload, query: ListTicketsQuery): Promise<TicketListResponse> {
@@ -93,6 +118,7 @@ export async function listTickets(user: SessionPayload, query: ListTicketsQuery)
   if (query.assignee === "me") filter.assignedTo = new Types.ObjectId(user.sub);
   else if (query.assignee === "unassigned") filter.assignedTo = null;
   else if (query.assignee && isStaff(user.role)) filter.assignedTo = new Types.ObjectId(query.assignee);
+  if (query.sla && isStaff(user.role)) Object.assign(filter, slaFilter(query.sla, new Date()));
 
   const skip = (query.page - 1) * query.pageSize;
   const [docs, total] = await Promise.all([
@@ -174,5 +200,33 @@ export async function updateTicket(user: SessionPayload, id: string, input: Upda
 
   const updated = toTicketDTO((await findPopulated(id))!);
   if (nextAssignee?.id !== previousAssignee?.id) await syncTicketChannelSafely(updated);
+
+  const title = quoteTitle(updated.title);
+  if (nextAssignee && nextAssignee.id !== previousAssignee?.id) {
+    await notifySafely({
+      recipients: [nextAssignee.id],
+      actorId: user.sub,
+      ticketId: id,
+      type: "assigned",
+      message: `${user.name} assigned you ${title}`,
+    });
+  }
+  if (nextStatus !== previousStatus) {
+    const label = STATUS_LABELS[nextStatus].toLowerCase();
+    await notifySafely({
+      recipients: [updated.createdBy?.id],
+      actorId: user.sub,
+      ticketId: id,
+      type: "status_changed",
+      message: `Your ticket ${title} is now ${label}`,
+    });
+    await notifySafely({
+      recipients: [nextAssignee?.id],
+      actorId: user.sub,
+      ticketId: id,
+      type: "status_changed",
+      message: `${user.name} marked ${title} as ${label}`,
+    });
+  }
   return updated;
 }

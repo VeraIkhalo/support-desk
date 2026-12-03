@@ -58,3 +58,6 @@ export const TICKET_EVENT_TYPES = [
   "note_added",
 ] as const;
 export type TicketEventType = (typeof TICKET_EVENT_TYPES)[number];
+
+export const NOTIFICATION_TYPES = ["assigned", "status_changed", "comment", "chat_message"] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];

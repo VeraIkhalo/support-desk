@@ -63,11 +63,11 @@ describe("response and resolution timestamps", () => {
     await updateTicket(agent.session, ticket.id, { status: "resolved" });
     await Ticket.updateOne({ _id: ticket.id }, { firstResponseAt: null, resolvedAt: null });
 
-    expect(await backfillTicketTimings()).toEqual({ firstResponse: 1, resolved: 1 });
+    expect(await backfillTicketTimings()).toMatchObject({ firstResponse: 1, resolved: 1 });
     const after = await getTicket(agent.session, ticket.id);
     expect(after.firstResponseAt).not.toBeNull();
     expect(after.resolvedAt).not.toBeNull();
-    expect(await backfillTicketTimings()).toEqual({ firstResponse: 0, resolved: 0 });
+    expect(await backfillTicketTimings()).toEqual({ firstResponse: 0, resolved: 0, sla: 0 });
   });
 });
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { SessionPayload } from "@/lib/auth/jwt";
 import { ROLE_LABELS, homePathFor, isStaff } from "@/lib/constants";
 import LogoutButton from "./LogoutButton";
+import NotificationBell from "./NotificationBell";
 
 const roleBadge = { customer: "badge-ghost", agent: "badge-secondary", admin: "badge-accent" } as const;
 
@@ -27,12 +28,13 @@ export default function Navbar({ session }: { session: SessionPayload | null }) 
         )}
       </div>
       {session ? (
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <div className="hidden text-right leading-tight sm:block">
             <div className="text-sm font-medium">{session.name}</div>
             <div className="text-xs opacity-60">{session.email}</div>
           </div>
           <span className={`badge hidden sm:inline-flex ${roleBadge[session.role]}`}>{ROLE_LABELS[session.role]}</span>
+          <NotificationBell />
           <LogoutButton />
         </div>
       ) : (

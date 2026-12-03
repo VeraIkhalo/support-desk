@@ -3,7 +3,8 @@ import { Types } from "mongoose";
 import { Comment } from "../models/Comment";
 import { Ticket } from "../models/Ticket";
 import "../models/User";
-import { getTicket } from "./ticket.service";
+import { getTicket, quoteTitle } from "./ticket.service";
+import { notifySafely } from "./notification.service";
 import { recordTicketEvent } from "./ticket-event.service";
 import type { SessionPayload } from "../auth/jwt";
 import type { CreateCommentInput } from "../validators/comment";
@@ -78,6 +79,17 @@ export async function addComment(
     });
   } else {
     await Ticket.updateOne({ _id: ticketId }, { $currentDate: { updatedAt: true } }, { timestamps: false });
+  }
+
+  const title = quoteTitle(ticket.title);
+  const base = { actorId: user.sub, ticketId, type: "comment" as const };
+  if (internal) {
+    await notifySafely({ ...base, recipients: [ticket.assignedTo?.id], message: `${user.name} left an internal note on ${title}` });
+  } else if (user.role === "customer") {
+    await notifySafely({ ...base, recipients: [ticket.assignedTo?.id], message: `${user.name} replied on ${title}` });
+  } else {
+    await notifySafely({ ...base, recipients: [ticket.createdBy?.id], message: `${user.name} replied to your ticket ${title}` });
+    await notifySafely({ ...base, recipients: [ticket.assignedTo?.id], message: `${user.name} replied on ${title}` });
   }
 
   const saved = await Comment.findById(comment._id).populate("author", "name role").lean<LeanComment>();

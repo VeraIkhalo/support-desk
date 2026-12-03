@@ -26,6 +26,8 @@ export interface TicketDTO {
   assignedTo: UserRef | null;
   firstResponseAt: string | null;
   resolvedAt: string | null;
+  slaDueAt: string | null;
+  slaAtRiskAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -84,4 +86,19 @@ export interface DashboardStatsDTO {
   byCategory: CountByKey[];
   byPriority: CountByKey[];
   perDay: { date: string; count: number }[];
+}
+
+export interface NotificationDTO {
+  id: string;
+  type: "assigned" | "status_changed" | "comment" | "chat_message";
+  message: string;
+  ticketId: string;
+  count: number;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationListResponse {
+  notifications: NotificationDTO[];
+  unread: number;
 }

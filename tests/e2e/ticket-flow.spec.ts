@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 
+let clientCounter = 0;
+
+test.beforeEach(async ({ page }) => {
+  clientCounter += 1;
+  await page.setExtraHTTPHeaders({ "x-forwarded-for": `10.20.${process.pid % 250}.${clientCounter}` });
+});
+
 async function logIn(page: Page, email: string) {
   await page.goto("/login");
   await page.getByLabel("Email").fill(email);
@@ -132,4 +139,29 @@ test("agents cannot open the admin area", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Users" })).toHaveCount(0);
   await page.goto("/admin/users");
   await expect(page).toHaveURL(/\/agent$/);
+});
+
+test("customer is notified when an agent replies and the notification opens the ticket", async ({ page }) => {
+  const reply = `We are on it ${Date.now()}`;
+  await logIn(page, "agent@demo.com");
+  await page.getByRole("link", { name: "Charged twice for my subscription" }).click();
+  await page.getByPlaceholder("Write a message").fill(reply);
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await expect(page.getByText(reply)).toBeVisible();
+  await logOut(page);
+
+  await logIn(page, "customer@demo.com");
+  const bell = page.getByRole("button", { name: /Notifications, \d+ unread/ });
+  await expect(bell).toBeVisible();
+  await bell.click();
+  await page.getByRole("button", { name: /Alex Agent replied to your ticket "Charged twice for my subscription"/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Charged twice for my subscription" })).toBeVisible();
+  await expect(page.getByText(reply)).toBeVisible();
+});
+
+test("agents can filter tickets by SLA breached", async ({ page }) => {
+  await logIn(page, "agent@demo.com");
+  await page.getByLabel("Filter by SLA").selectOption("breached");
+  await expect(page.getByText(/matching filters/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Dark mode for the dashboard" }).first()).toBeVisible();
 });

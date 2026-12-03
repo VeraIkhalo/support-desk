@@ -14,6 +14,8 @@ const TicketSchema = new Schema(
     assignedTo: { type: Schema.Types.ObjectId, ref: "User", default: null },
     firstResponseAt: { type: Date, default: null },
     resolvedAt: { type: Date, default: null },
+    slaDueAt: { type: Date, default: null },
+    slaAtRiskAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
@@ -23,6 +25,7 @@ TicketSchema.index({ priority: 1 });
 TicketSchema.index({ createdAt: -1 });
 TicketSchema.index({ status: 1, priority: 1, createdAt: -1 });
 TicketSchema.index({ createdBy: 1, createdAt: -1 });
+TicketSchema.index({ slaDueAt: 1, firstResponseAt: 1 });
 
 export type TicketFields = InferSchemaType<typeof TicketSchema>;
 

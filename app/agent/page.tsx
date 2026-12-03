@@ -6,6 +6,7 @@ import { useTickets, type TicketFilters } from "@/lib/hooks/use-tickets";
 import { STATUS_LABELS, TICKET_PRIORITIES, TICKET_STATUSES, type TicketPriority, type TicketStatus } from "@/lib/constants";
 import { CategoryBadge, PriorityBadge } from "@/components/tickets/Badges";
 import StatusSelect from "@/components/tickets/StatusSelect";
+import SlaBadge from "@/components/tickets/SlaBadge";
 import LoadingState from "@/components/states/LoadingState";
 import EmptyState from "@/components/states/EmptyState";
 import ErrorState from "@/components/states/ErrorState";
@@ -30,10 +31,11 @@ function AgentDashboard() {
     status: initialStatus(params.get("status")),
     priority: "",
     assignee: "",
+    sla: params.get("sla") === "breached" ? "breached" : params.get("sla") === "at_risk" ? "at_risk" : "",
     page: 1,
   }));
   const { data, isPending, isError, error, refetch, isFetching } = useTickets(filters);
-  const hasFilters = Boolean(filters.status || filters.priority || filters.assignee);
+  const hasFilters = Boolean(filters.status || filters.priority || filters.assignee || filters.sla);
 
   return (
     <div className="space-y-4">
@@ -74,8 +76,18 @@ function AgentDashboard() {
             <option value="me">Assigned to me</option>
             <option value="unassigned">Unassigned</option>
           </select>
+          <select
+            aria-label="Filter by SLA"
+            className="select select-sm w-40"
+            value={filters.sla}
+            onChange={(e) => setFilters((f) => ({ ...f, sla: e.target.value as TicketFilters["sla"], page: 1 }))}
+          >
+            <option value="">Any SLA</option>
+            <option value="at_risk">SLA at risk</option>
+            <option value="breached">SLA breached</option>
+          </select>
           {hasFilters && (
-            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: "", priority: "", assignee: "", page: 1 })}>Clear</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: "", priority: "", assignee: "", sla: "", page: 1 })}>Clear</button>
           )}
         </div>
       </div>
@@ -116,7 +128,12 @@ function AgentDashboard() {
                       <div className="text-xs opacity-60">{t.createdBy?.email}</div>
                     </td>
                     <td className="text-sm">{t.assignedTo?.name ?? <span className="opacity-50">Unassigned</span>}</td>
-                    <td><PriorityBadge priority={t.priority} /></td>
+                    <td>
+                      <div className="flex flex-col items-start gap-1">
+                        <PriorityBadge priority={t.priority} />
+                        {t.status !== "resolved" && <SlaBadge ticket={t} />}
+                      </div>
+                    </td>
                     <td><StatusSelect id={t.id} status={t.status} size="xs" /></td>
                     <td className="whitespace-nowrap text-right text-xs opacity-70">{timeAgo(t.createdAt)}</td>
                   </tr>
@@ -134,6 +151,7 @@ function AgentDashboard() {
                   <div className="flex flex-wrap gap-2">
                     <PriorityBadge priority={t.priority} />
                     <CategoryBadge category={t.category} />
+                    {t.status !== "resolved" && <SlaBadge ticket={t} />}
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs opacity-80">
                     <span>{t.createdBy?.name} · {timeAgo(t.createdAt)} · {t.assignedTo?.name ?? "Unassigned"}</span>

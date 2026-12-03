@@ -3,7 +3,8 @@ import { useTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
 import { createTicket, updateTicket } from "@/lib/services/ticket.service";
-import { getChatSession } from "@/lib/services/chat.service";
+import { getChatSession, handleChatWebhook } from "@/lib/services/chat.service";
+import { listNotifications } from "@/lib/services/notification.service";
 
 const stream = vi.hoisted(() => ({
   members: [] as string[],
@@ -11,12 +12,14 @@ const stream = vi.hoisted(() => ({
   getOrCreateChannel: vi.fn(),
   updateChannel: vi.fn(),
   generateUserToken: vi.fn(),
+  verifyWebhook: vi.fn(),
 }));
 
 vi.mock("@stream-io/node-sdk", () => ({
   StreamClient: class {
     upsertUsers = stream.upsertUsers;
     generateUserToken = stream.generateUserToken;
+    verifyWebhook = stream.verifyWebhook;
     chat = { getOrCreateChannel: stream.getOrCreateChannel, updateChannel: stream.updateChannel };
   },
 }));
@@ -30,6 +33,7 @@ beforeEach(() => {
   process.env.STREAM_API_SECRET = "test-secret";
   stream.members = [];
   stream.upsertUsers.mockResolvedValue({});
+  stream.verifyWebhook.mockImplementation((_body: string, sig: string) => sig === "good");
   stream.generateUserToken.mockImplementation(({ user_id }: { user_id: string }) => `token-for-${user_id}`);
   stream.getOrCreateChannel.mockImplementation(async ({ data }: { data: { members: { user_id: string }[] } }) => {
     if (stream.members.length === 0) stream.members = data.members.map((m) => m.user_id);
@@ -130,5 +134,36 @@ describe("live chat sessions", () => {
 
     const updated = await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
     expect(updated.assignedTo?.id).toBe(agent.session.sub);
+  });
+});
+
+describe("chat webhook", () => {
+  const event = (ticketId: string, userId: string, text = "Is it fixed yet?") =>
+    JSON.stringify({ type: "message.new", channel_id: `ticket-${ticketId}`, user: { id: userId, name: "Sender" }, message: { text } });
+
+  it("rejects requests without a valid signature", async () => {
+    const { customer, ticket } = await setup();
+    await expect(handleChatWebhook(event(ticket.id, customer.session.sub), "bad")).rejects.toMatchObject({ status: 401 });
+    await expect(handleChatWebhook(event(ticket.id, customer.session.sub), null)).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("notifies the other people on the ticket about a new chat message", async () => {
+    const { customer, agent, ticket } = await setup();
+    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
+
+    expect(await handleChatWebhook(event(ticket.id, customer.session.sub), "good")).toEqual({ handled: true });
+    const agentInbox = await listNotifications(agent.session);
+    expect(agentInbox.notifications.find((n) => n.type === "chat_message")?.message).toBe(
+      'Sender in chat on "Card declined at checkout": Is it fixed yet?',
+    );
+    expect((await listNotifications(customer.session)).notifications.some((n) => n.type === "chat_message")).toBe(false);
+  });
+
+  it("ignores other event types and channels", async () => {
+    const { customer } = await setup();
+    const other = JSON.stringify({ type: "message.read", channel_id: "ticket-x", user: { id: customer.session.sub } });
+    expect(await handleChatWebhook(other, "good")).toEqual({ handled: false });
+    const foreign = JSON.stringify({ type: "message.new", channel_id: "general", user: { id: customer.session.sub } });
+    expect(await handleChatWebhook(foreign, "good")).toEqual({ handled: false });
   });
 });

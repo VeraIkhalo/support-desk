@@ -8,6 +8,7 @@ export interface TicketFilters {
   status?: TicketStatus | "";
   priority?: TicketPriority | "";
   assignee?: "me" | "unassigned" | "";
+  sla?: "breached" | "at_risk" | "";
   page?: number;
 }
 
@@ -23,6 +24,7 @@ export function useTickets(filters: TicketFilters = {}) {
   if (filters.status) qs.set("status", filters.status);
   if (filters.priority) qs.set("priority", filters.priority);
   if (filters.assignee) qs.set("assignee", filters.assignee);
+  if (filters.sla) qs.set("sla", filters.sla);
   if (filters.page) qs.set("page", String(filters.page));
   return useQuery({
     queryKey: ticketKeys.list(filters),
