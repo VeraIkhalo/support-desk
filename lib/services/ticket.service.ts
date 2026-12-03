@@ -13,7 +13,7 @@ import { notifySafely } from "./notification.service";
 import type { SessionPayload } from "../auth/jwt";
 import type { CreateTicketInput, ListTicketsQuery, UpdateTicketInput } from "../validators/ticket";
 import type { TicketDTO, TicketListResponse, UserRef } from "../types";
-import { STATUS_LABELS, isStaff, type AiStatus, type TicketCategory, type TicketPriority, type TicketStatus } from "../constants";
+import { STATUS_LABELS, isStaff, type TicketSource, type AiStatus, type TicketCategory, type TicketPriority, type TicketStatus } from "../constants";
 
 const USER_FIELDS = "name email";
 
@@ -48,6 +48,7 @@ function toTicketDTO(t: LeanTicket): TicketDTO {
     resolvedAt: t.resolvedAt ? new Date(t.resolvedAt).toISOString() : null,
     slaDueAt: t.slaDueAt ? new Date(t.slaDueAt).toISOString() : null,
     slaAtRiskAt: t.slaAtRiskAt ? new Date(t.slaAtRiskAt).toISOString() : null,
+    source: (t.source ?? "web") as TicketSource,
     createdAt: new Date(t.createdAt).toISOString(),
     updatedAt: new Date(t.updatedAt).toISOString(),
   };
@@ -66,14 +67,31 @@ async function findPopulated(id: string): Promise<LeanTicket | null> {
 
 export async function createTicket(user: SessionPayload, input: CreateTicketInput): Promise<TicketDTO> {
   if (user.role !== "customer") throw new AppError(403, "Only customers can create tickets");
+  return openTicket(user.sub, input);
+}
+
+export async function findTicketByExternalId(externalId: string): Promise<TicketDTO | null> {
+  await connectDB();
+  const existing = await Ticket.findOne({ externalId }).select("_id").lean();
+  if (!existing) return null;
+  return toTicketDTO((await findPopulated(String(existing._id)))!);
+}
+
+export async function openTicket(
+  customerId: string,
+  input: CreateTicketInput,
+  origin: { source: TicketSource; externalId?: string } = { source: "web" },
+): Promise<TicketDTO> {
   await connectDB();
 
   const ticket = await Ticket.create({
     title: input.title,
     description: input.description,
-    createdBy: new Types.ObjectId(user.sub),
+    createdBy: new Types.ObjectId(customerId),
+    source: origin.source,
+    ...(origin.externalId ? { externalId: origin.externalId } : {}),
   });
-  await recordTicketEvent({ ticketId: ticket._id, actorId: user.sub, type: "created" });
+  await recordTicketEvent({ ticketId: ticket._id, actorId: customerId, type: "created" });
 
   const triage = await triageTicket(input.title, input.description);
   const priority = (triage?.urgency ?? ticket.priority) as TicketPriority;

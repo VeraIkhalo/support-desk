@@ -137,6 +137,51 @@ GitHub Actions runs both suites on every push and pull request, with MongoDB as 
 
 Errors are always `{ error: string, details?: Record<field, message> }`.
 
+## Email to ticket (n8n)
+
+`POST /api/integrations/email-ticket` turns an email into a ticket. It's meant to be called by an automation tool, not a browser, so it has no session; it's protected by a shared secret instead.
+
+```http
+POST /api/integrations/email-ticket
+x-integration-secret: <INTEGRATION_SECRET>
+Content-Type: application/json
+
+{
+  "from": "Jamie Doe <jamie@example.com>",
+  "subject": "Charged twice",
+  "body": "Hi, I was charged twice this month...",
+  "messageId": "<CAF=abc123@mail.gmail.com>"
+}
+```
+
+- The secret is compared in constant time. Without `INTEGRATION_SECRET` set, the endpoint returns `503`.
+- The sender is matched to an existing customer by email, or a new customer account is created. Emails from agent or admin addresses are refused (`422`).
+- The ticket goes through the same AI triage and SLA setup as tickets created in the app, and is marked "via email".
+- `messageId` is stored on the ticket with a unique index, so if n8n retries or polls the same email twice you get the existing ticket back (`200`) instead of a duplicate (`201`).
+- `name` is optional and overrides the display name taken from `from`.
+
+**Setting it up in n8n**
+
+1. Set `INTEGRATION_SECRET` in Vercel (and `.env.local`) and redeploy.
+2. In n8n, import [`docs/n8n-email-to-ticket.json`](docs/n8n-email-to-ticket.json) (Workflows → Import from file).
+3. **Gmail Trigger**: connect your Gmail account, keep *Simplify* off so the full body comes through, and edit the search filter (`to:support@yourcompany.com -from:me`) to match your support inbox.
+4. **HTTP Request**: create a *Header Auth* credential with name `x-integration-secret` and your secret as the value, and change the URL to your deployment.
+5. Send a test email, run the workflow once, then activate it.
+
+The request body the HTTP node sends is:
+
+```js
+{
+  from: $json.from.value[0].address,
+  name: $json.from.value[0].name,
+  subject: $json.subject,
+  body: $json.text,
+  messageId: $json.messageId
+}
+```
+
+Customers created from email get a random password. They can't log in until password reset exists (see the roadmap); until then agents handle the conversation by replying on the ticket.
+
 ## Roadmap
 
 - Email notifications on status changes

@@ -28,6 +28,7 @@ export interface TicketDTO {
   resolvedAt: string | null;
   slaDueAt: string | null;
   slaAtRiskAt: string | null;
+  source: "web" | "email";
   createdAt: string;
   updatedAt: string;
 }

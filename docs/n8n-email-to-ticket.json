@@ -1,0 +1,41 @@
+{
+  "name": "SupportDesk: email to ticket",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": { "item": [{ "mode": "everyMinute" }] },
+        "simple": false,
+        "filters": { "q": "to:support@yourcompany.com -from:me" },
+        "options": {}
+      },
+      "id": "a3c1f0a2-0d8e-4c5b-9b51-6f3c1c0e7a01",
+      "name": "Gmail Trigger",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "credentials": { "gmailOAuth2": { "id": "", "name": "Gmail account" } }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://support-desk-ivory.vercel.app/api/integrations/email-ticket",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ from: $json.from.value[0].address, name: $json.from.value[0].name, subject: $json.subject || '', body: $json.text || $json.snippet || '(empty email)', messageId: $json.messageId || $json.id }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b7d2e1f3-4a6b-4c8d-9e0f-1a2b3c4d5e02",
+      "name": "Create SupportDesk ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [260, 0],
+      "credentials": { "httpHeaderAuth": { "id": "", "name": "SupportDesk integration secret" } }
+    }
+  ],
+  "connections": {
+    "Gmail Trigger": { "main": [[{ "node": "Create SupportDesk ticket", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

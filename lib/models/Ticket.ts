@@ -1,5 +1,5 @@
 import { Schema, model, models, type InferSchemaType, type Model } from "mongoose";
-import { AI_STATUSES, TICKET_CATEGORIES, TICKET_PRIORITIES, TICKET_STATUSES } from "../constants";
+import { AI_STATUSES, TICKET_CATEGORIES, TICKET_PRIORITIES, TICKET_SOURCES, TICKET_STATUSES } from "../constants";
 
 const TicketSchema = new Schema(
   {
@@ -16,6 +16,8 @@ const TicketSchema = new Schema(
     resolvedAt: { type: Date, default: null },
     slaDueAt: { type: Date, default: null },
     slaAtRiskAt: { type: Date, default: null },
+    source: { type: String, enum: TICKET_SOURCES, default: "web" },
+    externalId: { type: String, maxlength: 300 },
   },
   { timestamps: true },
 );
@@ -26,6 +28,7 @@ TicketSchema.index({ createdAt: -1 });
 TicketSchema.index({ status: 1, priority: 1, createdAt: -1 });
 TicketSchema.index({ createdBy: 1, createdAt: -1 });
 TicketSchema.index({ slaDueAt: 1, firstResponseAt: 1 });
+TicketSchema.index({ externalId: 1 }, { unique: true, partialFilterExpression: { externalId: { $type: "string" } } });
 
 export type TicketFields = InferSchemaType<typeof TicketSchema>;
 

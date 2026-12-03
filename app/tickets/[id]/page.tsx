@@ -51,7 +51,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
 
               <div className="divider my-0" />
               <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-                <div><dt className="opacity-60">Opened by</dt><dd>{ticket.createdBy?.name || "—"} <span className="opacity-60">{ticket.createdBy?.email}</span></dd></div>
+                <div><dt className="opacity-60">Opened by</dt><dd>{ticket.createdBy?.name || "—"} <span className="opacity-60">{ticket.createdBy?.email}</span>{ticket.source === "email" && <span className="badge badge-ghost badge-xs ml-2">via email</span>}</dd></div>
                 <div>
                   <dt className="mb-1 opacity-60">Assigned to</dt>
                   <dd>{isStaff ? <AssigneeSelect ticketId={ticket.id} assignee={ticket.assignedTo} /> : ticket.assignedTo?.name || "Unassigned"}</dd>
