@@ -61,7 +61,7 @@ describe("admin routes", () => {
     expect(location(await request("/admin/users", "customer"))).toBe("/tickets");
   });
 
-  it("sends admins to the ticket dashboard after login", async () => {
-    expect(location(await request("/login", "admin"))).toBe("/agent");
+  it("sends admins to the admin dashboard after login", async () => {
+    expect(location(await request("/login", "admin"))).toBe("/admin");
   });
 });

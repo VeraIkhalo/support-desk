@@ -10,6 +10,7 @@
     "build": "next build",
     "start": "next start",
     "seed": "tsx scripts/seed.ts",
+    "backfill": "tsx scripts/backfill.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",

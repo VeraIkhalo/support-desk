@@ -12,6 +12,8 @@ const TicketSchema = new Schema(
     aiStatus: { type: String, enum: AI_STATUSES, default: "pending" },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
     assignedTo: { type: Schema.Types.ObjectId, ref: "User", default: null },
+    firstResponseAt: { type: Date, default: null },
+    resolvedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );

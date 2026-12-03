@@ -112,6 +112,7 @@ test("admin promotes a new user to agent", async ({ page }) => {
   await logOut(page);
 
   await logIn(page, "admin@demo.com");
+  await expect(page).toHaveURL(/\/admin$/);
   await page.getByRole("link", { name: "Users" }).click();
   await page.getByLabel("Search users").fill("newhire");
   await page.getByLabel(`Role for ${email}`).selectOption("agent");

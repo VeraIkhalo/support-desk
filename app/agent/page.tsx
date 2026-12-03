@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTickets, type TicketFilters } from "@/lib/hooks/use-tickets";
 import { STATUS_LABELS, TICKET_PRIORITIES, TICKET_STATUSES, type TicketPriority, type TicketStatus } from "@/lib/constants";
 import { CategoryBadge, PriorityBadge } from "@/components/tickets/Badges";
@@ -11,8 +12,26 @@ import ErrorState from "@/components/states/ErrorState";
 import Pagination from "@/components/tickets/Pagination";
 import { timeAgo } from "@/lib/format";
 
-export default function AgentDashboard() {
-  const [filters, setFilters] = useState<TicketFilters>({ status: "", priority: "", assignee: "", page: 1 });
+export default function AgentDashboardPage() {
+  return (
+    <Suspense fallback={<LoadingState rows={4} />}>
+      <AgentDashboard />
+    </Suspense>
+  );
+}
+
+function initialStatus(value: string | null): TicketStatus | "" {
+  return TICKET_STATUSES.includes(value as TicketStatus) ? (value as TicketStatus) : "";
+}
+
+function AgentDashboard() {
+  const params = useSearchParams();
+  const [filters, setFilters] = useState<TicketFilters>(() => ({
+    status: initialStatus(params.get("status")),
+    priority: "",
+    assignee: "",
+    page: 1,
+  }));
   const { data, isPending, isError, error, refetch, isFetching } = useTickets(filters);
   const hasFilters = Boolean(filters.status || filters.priority || filters.assignee);
 

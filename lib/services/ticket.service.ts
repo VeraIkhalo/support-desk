@@ -42,6 +42,8 @@ function toTicketDTO(t: LeanTicket): TicketDTO {
     aiStatus: (t.aiStatus ?? "pending") as AiStatus,
     createdBy: toUserRef(t.createdBy),
     assignedTo: toUserRef(t.assignedTo),
+    firstResponseAt: t.firstResponseAt ? new Date(t.firstResponseAt).toISOString() : null,
+    resolvedAt: t.resolvedAt ? new Date(t.resolvedAt).toISOString() : null,
     createdAt: new Date(t.createdAt).toISOString(),
     updatedAt: new Date(t.updatedAt).toISOString(),
   };
@@ -145,10 +147,13 @@ export async function updateTicket(user: SessionPayload, id: string, input: Upda
   }
 
   const nextStatus = input.status ?? previousStatus;
-  await Ticket.updateOne(
-    { _id: id },
-    { status: nextStatus, assignedTo: nextAssignee ? new Types.ObjectId(nextAssignee.id) : null },
-  );
+  const changes: Record<string, unknown> = {
+    status: nextStatus,
+    assignedTo: nextAssignee ? new Types.ObjectId(nextAssignee.id) : null,
+  };
+  if (nextStatus === "resolved" && previousStatus !== "resolved") changes.resolvedAt = new Date();
+  if (nextStatus !== "resolved" && previousStatus === "resolved") changes.resolvedAt = null;
+  await Ticket.updateOne({ _id: id }, changes);
 
   if (nextStatus !== previousStatus) {
     await recordTicketEvent({

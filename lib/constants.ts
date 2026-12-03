@@ -8,6 +8,7 @@ export function isStaff(role: Role | undefined | null): boolean {
 }
 
 export function homePathFor(role: Role): string {
+  if (role === "admin") return "/admin";
   return isStaff(role) ? "/agent" : "/tickets";
 }
 

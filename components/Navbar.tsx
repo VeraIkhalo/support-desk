@@ -16,6 +16,9 @@ export default function Navbar({ session }: { session: SessionPayload | null }) 
         </Link>
         {session && isStaff(session.role) && (
           <nav className="flex gap-1">
+            {session.role === "admin" && (
+              <Link href="/admin" className="btn btn-ghost btn-sm">Dashboard</Link>
+            )}
             <Link href="/agent" className="btn btn-ghost btn-sm">Tickets</Link>
             {session.role === "admin" && (
               <Link href="/admin/users" className="btn btn-ghost btn-sm">Users</Link>

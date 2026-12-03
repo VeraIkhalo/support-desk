@@ -6,6 +6,7 @@ import { Ticket } from "../lib/models/Ticket";
 import { RateLimit } from "../lib/models/RateLimit";
 import { Comment } from "../lib/models/Comment";
 import { TicketEvent } from "../lib/models/TicketEvent";
+import { backfillTicketTimings } from "../lib/maintenance/backfill";
 
 try {
   process.loadEnvFile(".env.local");
@@ -102,7 +103,7 @@ async function main() {
     { ticket: resolvedTicket, actor: agent._id, type: "status_changed", from: "Open", to: "Resolved", createdAt: hoursAgo(69) },
   ];
   await TicketEvent.collection.insertMany([...created, ...history]);
-
+  await backfillTicketTimings();
 
   console.log(`✔ Seeded users: customer@demo.com, agent@demo.com, agent2@demo.com, admin@demo.com (password: ${DEMO_PASSWORD})`);
   console.log(`✔ Seeded ${samples.length} sample tickets and ${conversation.length} comments`);

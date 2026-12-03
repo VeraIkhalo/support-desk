@@ -63,10 +63,12 @@ export async function addComment(
 
   if (internal) {
     await recordTicketEvent({ ticketId, actorId: user.sub, type: "note_added" });
+  } else if (isStaff(user.role)) {
+    await Ticket.updateOne({ _id: ticketId, firstResponseAt: null }, { firstResponseAt: comment.createdAt });
   }
 
   if (user.role === "customer" && ticket.status === "resolved") {
-    await Ticket.updateOne({ _id: ticketId }, { status: "open" });
+    await Ticket.updateOne({ _id: ticketId }, { status: "open", resolvedAt: null });
     await recordTicketEvent({
       ticketId,
       actorId: user.sub,

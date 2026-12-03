@@ -48,5 +48,6 @@ export const config = {
     "/admin/:path*",
     "/api/tickets/:path*",
     "/api/users/:path*",
+    "/api/admin/:path*",
   ],
 };

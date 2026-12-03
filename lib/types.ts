@@ -24,6 +24,8 @@ export interface TicketDTO {
   aiStatus: AiStatus;
   createdBy: UserRef | null;
   assignedTo: UserRef | null;
+  firstResponseAt: string | null;
+  resolvedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -67,3 +69,19 @@ export type ChatSessionDTO =
       user: { id: string; name: string };
       channel: { type: string; id: string };
     };
+
+export interface CountByKey {
+  key: string;
+  count: number;
+}
+
+export interface DashboardStatsDTO {
+  totals: { total: number; open: number; in_progress: number; resolved: number };
+  avgFirstResponseMs: number | null;
+  avgResolutionMs: number | null;
+  respondedCount: number;
+  resolvedCount: number;
+  byCategory: CountByKey[];
+  byPriority: CountByKey[];
+  perDay: { date: string; count: number }[];
+}
