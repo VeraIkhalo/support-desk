@@ -1,0 +1,36 @@
+import type { AiStatus, Role, TicketCategory, TicketPriority, TicketStatus } from "./constants";
+
+export interface UserDTO {
+  id: string;
+  name: string;
+  email: string;
+  role: Role;
+}
+
+export interface UserRef {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface TicketDTO {
+  id: string;
+  title: string;
+  description: string;
+  status: TicketStatus;
+  priority: TicketPriority;
+  category: TicketCategory | null;
+  aiSummary: string | null;
+  aiStatus: AiStatus;
+  createdBy: UserRef | null;
+  assignedTo: UserRef | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TicketListResponse {
+  tickets: TicketDTO[];
+  total: number;
+  page: number;
+  pageSize: number;
+}

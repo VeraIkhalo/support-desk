@@ -1,0 +1,126 @@
+"use client";
+import Link from "next/link";
+import { useState } from "react";
+import { useTickets, type TicketFilters } from "@/lib/hooks/use-tickets";
+import { STATUS_LABELS, TICKET_PRIORITIES, TICKET_STATUSES, type TicketPriority, type TicketStatus } from "@/lib/constants";
+import { CategoryBadge, PriorityBadge } from "@/components/tickets/Badges";
+import StatusSelect from "@/components/tickets/StatusSelect";
+import LoadingState from "@/components/states/LoadingState";
+import EmptyState from "@/components/states/EmptyState";
+import ErrorState from "@/components/states/ErrorState";
+import Pagination from "@/components/tickets/Pagination";
+import { timeAgo } from "@/lib/format";
+
+export default function AgentDashboard() {
+  const [filters, setFilters] = useState<TicketFilters>({ status: "", priority: "", page: 1 });
+  const { data, isPending, isError, error, refetch, isFetching } = useTickets(filters);
+  const hasFilters = Boolean(filters.status || filters.priority);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">All tickets</h1>
+          <p className="text-sm opacity-70">
+            {data ? `${data.total} ticket${data.total === 1 ? "" : "s"}${hasFilters ? " matching filters" : ""}` : " "}
+            {isFetching && !isPending && <span className="loading loading-dots loading-xs ml-2 align-middle" />}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <select
+            aria-label="Filter by status"
+            className="select select-sm w-40"
+            value={filters.status}
+            onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value as TicketStatus | "", page: 1 }))}
+          >
+            <option value="">All statuses</option>
+            {TICKET_STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+          </select>
+          <select
+            aria-label="Filter by priority"
+            className="select select-sm w-40"
+            value={filters.priority}
+            onChange={(e) => setFilters((f) => ({ ...f, priority: e.target.value as TicketPriority | "", page: 1 }))}
+          >
+            <option value="">All priorities</option>
+            {TICKET_PRIORITIES.map((p) => <option key={p} value={p} className="capitalize">{p}</option>)}
+          </select>
+          {hasFilters && (
+            <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: "", priority: "", page: 1 })}>Clear</button>
+          )}
+        </div>
+      </div>
+
+      {isPending ? (
+        <LoadingState rows={4} />
+      ) : isError ? (
+        <ErrorState message={error.message} onRetry={() => refetch()} />
+      ) : data.tickets.length === 0 ? (
+        <EmptyState
+          title={hasFilters ? "No tickets match these filters" : "No tickets yet"}
+          message={hasFilters ? "Try a different status or priority." : "New customer tickets will appear here."}
+        />
+      ) : (
+        <>
+          <div className="hidden overflow-x-auto rounded-box bg-base-100 shadow-sm md:block">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Ticket</th>
+                  <th>Customer</th>
+                  <th>Priority</th>
+                  <th>Status</th>
+                  <th className="text-right">Created</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.tickets.map((t) => (
+                  <tr key={t.id} className="hover:bg-base-200/50">
+                    <td className="max-w-md">
+                      <Link href={`/tickets/${t.id}`} className="link-hover font-medium">{t.title}</Link>
+                      {t.aiSummary && <div className="line-clamp-1 text-xs opacity-60">{t.aiSummary}</div>}
+                      <div className="mt-1"><CategoryBadge category={t.category} /></div>
+                    </td>
+                    <td className="text-sm">
+                      <div>{t.createdBy?.name}</div>
+                      <div className="text-xs opacity-60">{t.createdBy?.email}</div>
+                    </td>
+                    <td><PriorityBadge priority={t.priority} /></td>
+                    <td><StatusSelect id={t.id} status={t.status} size="xs" /></td>
+                    <td className="whitespace-nowrap text-right text-xs opacity-70">{timeAgo(t.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="grid gap-3 md:hidden">
+            {data.tickets.map((t) => (
+              <div key={t.id} className="card bg-base-100 shadow-sm">
+                <div className="card-body gap-2 p-4">
+                  <Link href={`/tickets/${t.id}`} className="font-semibold">{t.title}</Link>
+                  {t.aiSummary && <p className="text-sm opacity-70">{t.aiSummary}</p>}
+                  <div className="flex flex-wrap gap-2">
+                    <PriorityBadge priority={t.priority} />
+                    <CategoryBadge category={t.category} />
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-xs opacity-80">
+                    <span>{t.createdBy?.name} · {timeAgo(t.createdAt)}</span>
+                    <StatusSelect id={t.id} status={t.status} size="xs" />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <Pagination
+            page={data.page}
+            pageSize={data.pageSize}
+            total={data.total}
+            onChange={(p) => setFilters((f) => ({ ...f, page: p }))}
+          />
+        </>
+      )}
+    </div>
+  );
+}
