@@ -7,7 +7,7 @@ import { AppError } from "../http";
 import { triageTicket } from "./ai.service";
 import { recordTicketEvent } from "./ticket-event.service";
 import { findStaffMember } from "./user.service";
-import { syncTicketChannelSafely } from "./stream";
+import { publishSafely, ticketChannel } from "./realtime";
 import { slaDeadlines } from "../sla";
 import { notifySafely } from "./notification.service";
 import type { SessionPayload } from "../auth/jwt";
@@ -217,7 +217,7 @@ export async function updateTicket(user: SessionPayload, id: string, input: Upda
   }
 
   const updated = toTicketDTO((await findPopulated(id))!);
-  if (nextAssignee?.id !== previousAssignee?.id) await syncTicketChannelSafely(updated);
+  if (nextAssignee?.id !== previousAssignee?.id) await publishSafely(ticketChannel(id), "access-changed", {});
 
   const title = quoteTitle(updated.title);
   if (nextAssignee && nextAssignee.id !== previousAssignee?.id) {

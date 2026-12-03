@@ -2,168 +2,173 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setupTestDb } from "../helpers/db";
 import { createUser } from "../helpers/factories";
 import { triageTicket } from "@/lib/services/ai.service";
-import { createTicket, updateTicket } from "@/lib/services/ticket.service";
-import { getChatSession, handleChatWebhook } from "@/lib/services/chat.service";
+import { createTicket, getTicket, updateTicket } from "@/lib/services/ticket.service";
+import { authorizeChatChannel, getChat, sendChatMessage } from "@/lib/services/chat.service";
 import { listNotifications } from "@/lib/services/notification.service";
+import { RATE_LIMITS } from "@/lib/services/rate-limit.service";
 
-const stream = vi.hoisted(() => ({
-  members: [] as string[],
-  upsertUsers: vi.fn(),
-  getOrCreateChannel: vi.fn(),
-  updateChannel: vi.fn(),
-  generateUserToken: vi.fn(),
-  verifyWebhook: vi.fn(),
+const pusher = vi.hoisted(() => ({
+  trigger: vi.fn(),
+  authorizeChannel: vi.fn(),
 }));
 
-vi.mock("@stream-io/node-sdk", () => ({
-  StreamClient: class {
-    upsertUsers = stream.upsertUsers;
-    generateUserToken = stream.generateUserToken;
-    verifyWebhook = stream.verifyWebhook;
-    chat = { getOrCreateChannel: stream.getOrCreateChannel, updateChannel: stream.updateChannel };
+vi.mock("pusher", () => ({
+  default: class {
+    trigger = pusher.trigger;
+    authorizeChannel = pusher.authorizeChannel;
   },
 }));
 vi.mock("@/lib/services/ai.service", () => ({ triageTicket: vi.fn() }));
 
 setupTestDb();
 
+function configurePusher() {
+  process.env.PUSHER_APP_ID = "1";
+  process.env.PUSHER_KEY = "test-key";
+  process.env.PUSHER_SECRET = "test-secret";
+  process.env.PUSHER_CLUSTER = "eu";
+}
+
 beforeEach(() => {
   vi.mocked(triageTicket).mockResolvedValue(null);
-  process.env.STREAM_API_KEY = "test-key";
-  process.env.STREAM_API_SECRET = "test-secret";
-  stream.members = [];
-  stream.upsertUsers.mockResolvedValue({});
-  stream.verifyWebhook.mockImplementation((_body: string, sig: string) => sig === "good");
-  stream.generateUserToken.mockImplementation(({ user_id }: { user_id: string }) => `token-for-${user_id}`);
-  stream.getOrCreateChannel.mockImplementation(async ({ data }: { data: { members: { user_id: string }[] } }) => {
-    if (stream.members.length === 0) stream.members = data.members.map((m) => m.user_id);
-    return { members: stream.members.map((user_id) => ({ user_id })) };
-  });
-  stream.updateChannel.mockImplementation(async (req: { add_members?: { user_id: string }[]; remove_members?: string[] }) => {
-    stream.members = [
-      ...stream.members.filter((m) => !req.remove_members?.includes(m)),
-      ...(req.add_members ?? []).map((m) => m.user_id),
-    ];
-    return {};
-  });
+  pusher.trigger.mockResolvedValue({});
+  pusher.authorizeChannel.mockImplementation((socketId: string, channel: string) => ({ auth: `key:${socketId}:${channel}` }));
 });
 
 afterEach(() => {
-  delete process.env.STREAM_API_KEY;
-  delete process.env.STREAM_API_SECRET;
+  for (const k of ["PUSHER_APP_ID", "PUSHER_KEY", "PUSHER_SECRET", "PUSHER_CLUSTER"]) delete process.env[k];
   vi.clearAllMocks();
 });
 
-async function setup() {
+async function setup({ assign = true } = {}) {
   const customer = await createUser("customer");
   const agent = await createUser("agent");
   const ticket = await createTicket(customer.session, {
     title: "Card declined at checkout",
     description: "My card is declined but the bank says it is fine.",
   });
+  if (assign) await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
   return { customer, agent, ticket };
 }
 
-describe("live chat sessions", () => {
-  it("is disabled when Stream keys are not configured", async () => {
-    delete process.env.STREAM_API_KEY;
-    const { customer, ticket } = await setup();
-    expect(await getChatSession(customer.session, ticket.id)).toEqual({ status: "disabled" });
-  });
-
+describe("chat access", () => {
   it("waits until an agent is assigned", async () => {
-    const { customer, ticket } = await setup();
-    expect(await getChatSession(customer.session, ticket.id)).toEqual({ status: "waiting" });
-    expect(stream.generateUserToken).not.toHaveBeenCalled();
+    const { customer, ticket } = await setup({ assign: false });
+    expect(await getChat(customer.session, ticket.id)).toEqual({ status: "waiting" });
+    await expect(sendChatMessage(customer.session, ticket.id, { body: "Hello?" })).rejects.toMatchObject({ status: 409 });
   });
 
-  it("gives the customer and assigned agent a token for the ticket's channel", async () => {
+  it("is open to the customer, the assigned agent and admins", async () => {
     const { customer, agent, ticket } = await setup();
-    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
-
-    const session = await getChatSession(customer.session, ticket.id);
-    expect(session).toMatchObject({
-      status: "ready",
-      apiKey: "test-key",
-      token: `token-for-${customer.session.sub}`,
-      channel: { type: "messaging", id: `ticket-${ticket.id}` },
-    });
-    expect(stream.members.sort()).toEqual([customer.session.sub, agent.session.sub].sort());
-    expect((await getChatSession(agent.session, ticket.id)).status).toBe("ready");
-  });
-
-  it("keeps other agents out of the chat", async () => {
-    const { agent, ticket } = await setup();
-    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
-    const other = await createUser("agent");
-
-    expect(await getChatSession(other.session, ticket.id)).toEqual({ status: "not_member", assignee: agent.session.name });
-  });
-
-  it("lets admins join and adds them to the channel", async () => {
-    const { agent, ticket } = await setup();
-    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
     const admin = await createUser("admin");
-
-    expect((await getChatSession(admin.session, ticket.id)).status).toBe("ready");
-    expect(stream.members).toContain(admin.session.sub);
+    for (const user of [customer, agent, admin]) {
+      expect((await getChat(user.session, ticket.id)).status).toBe("ready");
+    }
   });
 
-  it("never issues tokens for other customers' tickets", async () => {
+  it("keeps other agents out and hides other customers' tickets", async () => {
     const { agent, ticket } = await setup();
-    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
+    const otherAgent = await createUser("agent");
     const stranger = await createUser("customer");
 
-    await expect(getChatSession(stranger.session, ticket.id)).rejects.toMatchObject({ status: 404 });
+    expect(await getChat(otherAgent.session, ticket.id)).toEqual({ status: "not_member", assignee: agent.session.name });
+    await expect(sendChatMessage(otherAgent.session, ticket.id, { body: "Hi" })).rejects.toMatchObject({ status: 403 });
+    await expect(getChat(stranger.session, ticket.id)).rejects.toMatchObject({ status: 404 });
   });
 
-  it("swaps the old agent out of the channel when the ticket is reassigned", async () => {
-    const { customer, agent, ticket } = await setup();
-    const second = await createUser("agent");
-    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
-    await getChatSession(customer.session, ticket.id);
-
-    await updateTicket(agent.session, ticket.id, { assignedTo: second.session.sub });
-    expect(stream.members.sort()).toEqual([customer.session.sub, second.session.sub].sort());
-  });
-
-  it("still saves the assignment if Stream is down", async () => {
+  it("moves access to the new agent when the ticket is reassigned", async () => {
     const { agent, ticket } = await setup();
-    stream.getOrCreateChannel.mockRejectedValue(new Error("Stream unavailable"));
-    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const second = await createUser("agent");
+    await updateTicket(agent.session, ticket.id, { assignedTo: second.session.sub });
 
-    const updated = await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
-    expect(updated.assignedTo?.id).toBe(agent.session.sub);
+    expect((await getChat(second.session, ticket.id)).status).toBe("ready");
+    expect((await getChat(agent.session, ticket.id)).status).toBe("not_member");
   });
 });
 
-describe("chat webhook", () => {
-  const event = (ticketId: string, userId: string, text = "Is it fixed yet?") =>
-    JSON.stringify({ type: "message.new", channel_id: `ticket-${ticketId}`, user: { id: userId, name: "Sender" }, message: { text } });
-
-  it("rejects requests without a valid signature", async () => {
-    const { customer, ticket } = await setup();
-    await expect(handleChatWebhook(event(ticket.id, customer.session.sub), "bad")).rejects.toMatchObject({ status: 401 });
-    await expect(handleChatWebhook(event(ticket.id, customer.session.sub), null)).rejects.toMatchObject({ status: 401 });
-  });
-
-  it("notifies the other people on the ticket about a new chat message", async () => {
+describe("chat messages", () => {
+  it("stores messages in order and returns them to both sides", async () => {
     const { customer, agent, ticket } = await setup();
-    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
+    await sendChatMessage(customer.session, ticket.id, { body: "Is it fixed?" });
+    await sendChatMessage(agent.session, ticket.id, { body: "Yes, try again now." });
 
-    expect(await handleChatWebhook(event(ticket.id, customer.session.sub), "good")).toEqual({ handled: true });
-    const agentInbox = await listNotifications(agent.session);
-    expect(agentInbox.notifications.find((n) => n.type === "chat_message")?.message).toBe(
-      'Sender in chat on "Card declined at checkout": Is it fixed yet?',
-    );
-    expect((await listNotifications(customer.session)).notifications.some((n) => n.type === "chat_message")).toBe(false);
+    const chat = await getChat(customer.session, ticket.id);
+    expect(chat.status === "ready" && chat.messages.map((m) => [m.author?.name, m.body])).toEqual([
+      [customer.session.name, "Is it fixed?"],
+      [agent.session.name, "Yes, try again now."],
+    ]);
   });
 
-  it("ignores other event types and channels", async () => {
-    const { customer } = await setup();
-    const other = JSON.stringify({ type: "message.read", channel_id: "ticket-x", user: { id: customer.session.sub } });
-    expect(await handleChatWebhook(other, "good")).toEqual({ handled: false });
-    const foreign = JSON.stringify({ type: "message.new", channel_id: "general", user: { id: customer.session.sub } });
-    expect(await handleChatWebhook(foreign, "good")).toEqual({ handled: false });
+  it("counts the agent's first chat message as the first response", async () => {
+    const { customer, agent, ticket } = await setup();
+    await sendChatMessage(customer.session, ticket.id, { body: "Hello" });
+    expect((await getTicket(agent.session, ticket.id)).firstResponseAt).toBeNull();
+    await sendChatMessage(agent.session, ticket.id, { body: "Hi there" });
+    expect((await getTicket(agent.session, ticket.id)).firstResponseAt).not.toBeNull();
+  });
+
+  it("notifies the other side, grouping unread chat messages", async () => {
+    const { customer, agent, ticket } = await setup();
+    await sendChatMessage(agent.session, ticket.id, { body: "First" });
+    await sendChatMessage(agent.session, ticket.id, { body: "Second" });
+
+    const inbox = await listNotifications(customer.session);
+    const chatNote = inbox.notifications.filter((n) => n.type === "chat_message");
+    expect(chatNote).toHaveLength(1);
+    expect(chatNote[0]).toMatchObject({ count: 2, message: `${agent.session.name} in chat on "Card declined at checkout": Second` });
+    expect((await listNotifications(agent.session)).notifications.some((n) => n.type === "chat_message")).toBe(false);
+  });
+
+  it("limits how fast one person can send", async () => {
+    const { customer, ticket } = await setup();
+    for (let i = 0; i < RATE_LIMITS.chatMessage.limit; i++) await sendChatMessage(customer.session, ticket.id, { body: `m${i}` });
+    await expect(sendChatMessage(customer.session, ticket.id, { body: "one more" })).rejects.toMatchObject({ status: 429 });
+  });
+});
+
+describe("real-time delivery", () => {
+  it("works without Pusher, telling the browser to fall back to refreshing", async () => {
+    const { customer, ticket } = await setup();
+    const chat = await getChat(customer.session, ticket.id);
+    expect(chat.status === "ready" && chat.realtime).toBeNull();
+    await sendChatMessage(customer.session, ticket.id, { body: "Hello" });
+    expect(pusher.trigger).not.toHaveBeenCalled();
+  });
+
+  it("publishes new messages and reassignments to the ticket's private channel", async () => {
+    configurePusher();
+    const { customer, agent, ticket } = await setup();
+    const chat = await getChat(customer.session, ticket.id);
+    expect(chat.status === "ready" && chat.realtime).toEqual({ key: "test-key", cluster: "eu", channel: `private-ticket-${ticket.id}` });
+
+    const sent = await sendChatMessage(customer.session, ticket.id, { body: "Hello" });
+    expect(pusher.trigger).toHaveBeenCalledWith(`private-ticket-${ticket.id}`, "message", sent);
+
+    const second = await createUser("agent");
+    await updateTicket(agent.session, ticket.id, { assignedTo: second.session.sub });
+    expect(pusher.trigger).toHaveBeenCalledWith(`private-ticket-${ticket.id}`, "access-changed", {});
+  });
+
+  it("still saves the message if Pusher is down", async () => {
+    configurePusher();
+    pusher.trigger.mockRejectedValue(new Error("Pusher unavailable"));
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { customer, ticket } = await setup();
+
+    await sendChatMessage(customer.session, ticket.id, { body: "Still there?" });
+    const chat = await getChat(customer.session, ticket.id);
+    expect(chat.status === "ready" && chat.messages).toHaveLength(1);
+  });
+
+  it("only authorizes subscriptions for people allowed in the chat", async () => {
+    configurePusher();
+    const { customer, ticket } = await setup();
+    const otherAgent = await createUser("agent");
+    const channelName = `private-ticket-${ticket.id}`;
+
+    expect(await authorizeChatChannel(customer.session, { socketId: "123.456", channelName })).toEqual({
+      auth: `key:123.456:${channelName}`,
+    });
+    await expect(authorizeChatChannel(otherAgent.session, { socketId: "123.456", channelName })).rejects.toMatchObject({ status: 403 });
   });
 });

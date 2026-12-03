@@ -61,16 +61,20 @@ export interface ManagedUserDTO extends UserDTO {
   createdAt: string;
 }
 
-export type ChatSessionDTO =
-  | { status: "disabled" }
+export interface ChatMessageDTO {
+  id: string;
+  body: string;
+  author: { id: string; name: string; role: Role } | null;
+  createdAt: string;
+}
+
+export type ChatStateDTO =
   | { status: "waiting" }
   | { status: "not_member"; assignee: string }
   | {
       status: "ready";
-      apiKey: string;
-      token: string;
-      user: { id: string; name: string };
-      channel: { type: string; id: string };
+      messages: ChatMessageDTO[];
+      realtime: { key: string; cluster: string; channel: string } | null;
     };
 
 export interface CountByKey {

@@ -6,9 +6,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "node init && next dev",
+    "build": "node init && next build",
+    "start": "node init && next start",
     "lint": "eslint .",
     "seed": "tsx scripts/seed.ts",
     "backfill": "tsx scripts/backfill.ts",
@@ -18,18 +18,17 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@stream-io/node-sdk": "^0.9.8",
     "@tanstack/react-query": "^5.108.4",
     "bcryptjs": "^3.0.3",
     "jose": "^6.2.19",
     "mongoose": "^9.13.2",
     "next": "^16.5.0",
     "openai": "^7.69.0",
+    "pusher": "^5.3.4",
+    "pusher-js": "^8.6.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
-    "stream-chat": "^10.5.0",
-    "stream-chat-react": "^15.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

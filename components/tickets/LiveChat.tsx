@@ -1,51 +1,118 @@
 "use client";
-import dynamic from "next/dynamic";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api-client";
+import { useEffect, useRef, useState } from "react";
+import { useChat, useSendChatMessage } from "@/lib/hooks/use-chat";
+import { ApiError } from "@/lib/api-client";
 import ErrorState from "@/components/states/ErrorState";
-import type { ChatSessionDTO } from "@/lib/types";
+import { timeAgo } from "@/lib/format";
 
-const ChatWindow = dynamic(() => import("./ChatWindow"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex h-96 items-center justify-center gap-2 text-sm opacity-70" aria-busy="true">
-      <span className="loading loading-spinner loading-sm" /> Loading chat…
-    </div>
-  ),
-});
+export default function LiveChat({ ticketId, currentUserId }: { ticketId: string; currentUserId: string }) {
+  const chat = useChat(ticketId);
+  const send = useSendChatMessage(ticketId);
+  const [draft, setDraft] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const messages = chat.data?.status === "ready" ? chat.data.messages : [];
+  const lastId = messages.at(-1)?.id;
 
-export default function LiveChat({ ticketId, assigneeId }: { ticketId: string; assigneeId: string | null }) {
-  const session = useQuery({
-    queryKey: ["tickets", "chat", ticketId, assigneeId],
-    queryFn: () => api<{ chat: ChatSessionDTO }>(`/api/tickets/${ticketId}/chat`, { method: "POST" }).then((r) => r.chat),
-    staleTime: 45 * 60_000,
-    refetchOnWindowFocus: false,
-    retry: 1,
-  });
+  useEffect(() => {
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [lastId]);
 
-  if (session.data?.status === "disabled") return null;
+  function submit() {
+    const body = draft.trim();
+    if (!body || send.isPending) return;
+    send.mutate(body, { onSuccess: () => setDraft("") });
+  }
+
+  const sendError = send.error instanceof ApiError ? (send.error.details?.body ?? send.error.message) : send.error?.message;
 
   return (
     <section className="card bg-base-100 shadow-sm">
       <div className="card-body gap-4">
         <h2 className="card-title text-lg">
           Live chat
-          {session.data?.status === "ready" && <span className="badge badge-success badge-xs">live</span>}
+          {chat.data?.status === "ready" &&
+            (chat.live ? (
+              <span className="badge badge-success badge-sm gap-1">● live</span>
+            ) : (
+              <span className="badge badge-ghost badge-sm" title="New messages are checked every few seconds">
+                auto-refresh
+              </span>
+            ))}
         </h2>
-        {session.isPending ? (
+
+        {chat.isPending ? (
           <div className="skeleton h-40 w-full" aria-busy="true" />
-        ) : session.isError ? (
-          <ErrorState message={session.error.message} onRetry={() => session.refetch()} />
-        ) : session.data.status === "waiting" ? (
+        ) : chat.isError ? (
+          <ErrorState message={chat.error.message} onRetry={() => chat.refetch()} />
+        ) : chat.data.status === "waiting" ? (
           <p className="rounded-box bg-base-200 p-4 text-sm opacity-80">
             Live chat opens as soon as an agent is assigned to this ticket.
           </p>
-        ) : session.data.status === "not_member" ? (
+        ) : chat.data.status === "not_member" ? (
           <p className="rounded-box bg-base-200 p-4 text-sm opacity-80">
-            This chat is between the customer and {session.data.assignee}. Assign the ticket to yourself to join it.
+            This chat is between the customer and {chat.data.assignee}. Assign the ticket to yourself to join it.
           </p>
         ) : (
-          <ChatWindow key={`${ticketId}-${session.data.user.id}`} ticketId={ticketId} session={session.data} />
+          <>
+            <div
+              ref={listRef}
+              className="h-72 space-y-2 overflow-y-auto rounded-box border border-base-300 bg-base-100 p-3"
+              role="log"
+              aria-live="polite"
+              aria-label="Chat history"
+            >
+              {messages.length === 0 ? (
+                <p className="py-10 text-center text-sm opacity-60">No messages yet. Say hello.</p>
+              ) : (
+                messages.map((m) => {
+                  const mine = m.author?.id === currentUserId;
+                  return (
+                    <div key={m.id} className={`chat ${mine ? "chat-end" : "chat-start"}`}>
+                      <div className="chat-header text-xs opacity-70">
+                        {mine ? "You" : (m.author?.name ?? "Unknown")}
+                        <time className="ml-1 opacity-60" dateTime={m.createdAt}>{timeAgo(m.createdAt)}</time>
+                      </div>
+                      <div className={`chat-bubble whitespace-pre-wrap break-words text-sm ${mine ? "chat-bubble-primary" : ""}`}>
+                        {m.body}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <form
+              className="flex items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+            >
+              <label className="flex-1">
+                <span className="sr-only">Chat message</span>
+                <textarea
+                  className={`textarea textarea-sm min-h-10 w-full ${sendError ? "textarea-error" : ""}`}
+                  rows={1}
+                  maxLength={2000}
+                  placeholder="Type a message (Enter to send)"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      submit();
+                    }
+                  }}
+                />
+              </label>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={send.isPending || !draft.trim()}>
+                {send.isPending && <span className="loading loading-spinner loading-xs" />}
+                Send
+              </button>
+            </form>
+            {sendError && <p className="-mt-2 text-xs text-error">{sendError}</p>}
+          </>
         )}
       </div>
     </section>

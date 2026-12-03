@@ -14,7 +14,7 @@ A customer support help desk. Customers open tickets from the web or by email, a
 
 ## Stack
 
-Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4 + daisyUI 5, TanStack Query, MongoDB + Mongoose, Zod, JWT (`jose`) in an httpOnly cookie, bcrypt, Stream Chat, and an OpenAI-compatible LLM (Gemini, Groq or OpenAI) called server-side. Tested with Vitest and Playwright, linted with ESLint, run on GitHub Actions, deployed on Vercel.
+Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4 + daisyUI 5, TanStack Query, MongoDB + Mongoose, Zod, JWT (`jose`) in an httpOnly cookie, bcrypt, Pusher Channels for real-time chat, and an OpenAI-compatible LLM (Gemini, Groq or OpenAI) called server-side. Tested with Vitest and Playwright, linted with ESLint, run on GitHub Actions, deployed on Vercel.
 
 ## Features
 
@@ -26,7 +26,8 @@ Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4
 
 **Conversation and live chat**
 - Customers and staff reply on the ticket. Staff can also leave internal notes, which the server filters out before anything reaches a customer. A customer reply on a resolved ticket reopens it.
-- Live chat per ticket using Stream. Each ticket gets a `ticket-<id>` channel whose members are the customer, the assigned agent and any admin who opens it. Tokens are minted server-side for one hour and only for people allowed on that ticket. Reassigning a ticket swaps the agent in the channel. Chat stays hidden until an agent is assigned, and the whole panel disappears if Stream isn't configured.
+- Live chat per ticket between the customer and the assigned agent (admins can join too). Messages are stored in MongoDB, so chat history lives next to the ticket and feeds AI reply drafts and notifications directly.
+- New messages arrive instantly through a private Pusher channel per ticket. The server only authorizes a subscription for people allowed in that chat, so other agents can't listen in. Without Pusher keys, chat still works by refreshing every few seconds. Chat opens once an agent is assigned, reassigning a ticket moves access to the new agent straight away, and an agent's first chat message counts as the first response for the SLA. Sending is limited to 30 messages a minute per person.
 
 **AI**
 - **Triage**: each new ticket is saved first, then sent to the LLM with an 8 second timeout. The category, urgency and one-line summary are validated with Zod. If the call fails or returns junk, the ticket is kept and marked "AI triage unavailable".
@@ -48,8 +49,8 @@ Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4
 - `proxy.ts` guards pages and APIs, and every route handler checks the session and role again.
 - Every request body and query string is validated with Zod. Errors always look like `{ error, details? }`, and unexpected errors never leak internals.
 - Rate limits stored in MongoDB with a TTL index, so they hold across serverless instances: login 10 per 15 minutes per IP, sign-up 5 per hour, AI drafts 20 per hour per agent. Blocked requests get `429` with `Retry-After`.
-- Security headers on every response: Content Security Policy (allowing only Stream's chat endpoints), HSTS, `X-Frame-Options: DENY`, `nosniff`, a strict referrer policy and a locked-down permissions policy. API responses are `no-store`.
-- The email integration and the Stream webhook are authenticated with a constant-time shared secret and an HMAC signature respectively.
+- Security headers on every response: Content Security Policy (allowing only Pusher for real-time updates), HSTS, `X-Frame-Options: DENY`, `nosniff`, a strict referrer policy and a locked-down permissions policy. API responses are `no-store`.
+- The email integration is authenticated with a shared secret compared in constant time.
 
 ## Architecture
 
@@ -57,7 +58,6 @@ Next.js 16 (App Router, Route Handlers, `proxy.ts`), TypeScript, Tailwind CSS v4
 flowchart LR
   subgraph Browser
     UI["Next.js pages<br/>TanStack Query"]
-    SC["Stream Chat UI"]
   end
 
   subgraph Vercel["Next.js on Vercel"]
@@ -70,9 +70,8 @@ flowchart LR
   UI -- "JWT cookie" --> PX --> RH --> SV
   SV --> DB[("MongoDB Atlas")]
   SV --> LLM["LLM API<br/>Gemini / Groq / OpenAI"]
-  SV -- "users, channels, tokens" --> ST["Stream Chat"]
-  SC <-- "WebSocket" --> ST
-  ST -- "signed webhook" --> RH
+  SV -- "publish new messages" --> PU["Pusher Channels"]
+  PU -- "WebSocket, private channel per ticket" --> UI
 ```
 
 Route handlers only parse input, check the session, call a service and return JSON. All the rules (ownership, roles, assignment, SLA, notifications, AI, rate limits) live in `lib/services`, so they can be reused from the email integration, scripts or background jobs.
@@ -80,12 +79,12 @@ Route handlers only parse input, check the session, call a service and return JS
 ```
 app/
   api/auth/                       register, login, logout, me
-  api/tickets/                    list + create, [id] get/update, comments, events, chat token, suggest-reply
+  api/tickets/                    list + create, [id] get/update, comments, events, chat, suggest-reply
   api/users/                      list users and change roles (admin), assignable staff
   api/admin/stats/                dashboard numbers (admin)
   api/notifications/              list, mark read
   api/integrations/email-ticket/  email to ticket (shared secret)
-  api/webhooks/stream/            chat message notifications (signed)
+  api/realtime/auth/              authorizes a browser to subscribe to a ticket's chat channel
   tickets/ agent/ admin/          customer, staff and admin pages
 components/                       Navbar, NotificationBell, tickets/*, admin/*, states/*
 lib/
@@ -122,11 +121,11 @@ Upgrading an existing database from an older version? Run `npm run backfill` onc
 | `AI_API_KEY` | no | Enables triage and suggested replies. Without it tickets still save and show "AI triage unavailable". `OPENAI_API_KEY` also works |
 | `AI_BASE_URL` | no | OpenAI-compatible endpoint. Gemini: `https://generativelanguage.googleapis.com/v1beta/openai/`, Groq: `https://api.groq.com/openai/v1`, unset for OpenAI |
 | `AI_MODEL` | no | e.g. `gemini-3.5-flash-lite`, `llama-3.3-70b-versatile`, `gpt-4o-mini` |
-| `STREAM_API_KEY` | no | Enables live chat. From the [Stream dashboard](https://getstream.io/chat/) (free tier) |
-| `STREAM_API_SECRET` | no | Server-side only. Signs chat tokens and verifies the webhook |
+| `PUSHER_APP_ID` | no | Makes chat instant. Without the four Pusher values, chat refreshes every few seconds. From a free [Pusher Channels](https://pusher.com/channels) app, under App Keys |
+| `PUSHER_KEY` | no | Public key, sent to the browser |
+| `PUSHER_SECRET` | no | Server-side only. Signs channel authorizations and events |
+| `PUSHER_CLUSTER` | no | e.g. `eu`, `us2`, `ap2` |
 | `INTEGRATION_SECRET` | no | Enables `/api/integrations/email-ticket`. Sent by n8n in the `x-integration-secret` header |
-
-For chat-message notifications, set the webhook URL in the Stream dashboard to `https://<your-app>/api/webhooks/stream`.
 
 ### Deploying to Vercel
 
@@ -145,8 +144,8 @@ npm run test:e2e     # browser tests (Playwright), see below
 ```
 
 - **Unit**: Zod validators, JWT signing and tamper/expiry rejection, `proxy.ts` redirect rules, SLA calculations, and AI parsing and prompts with the provider mocked.
-- **Integration**: every service against a real in-memory MongoDB: auth and sessions, ticket lifecycle, assignment, permissions, comments and internal notes, SLA deadlines and filters, notifications, analytics, rate limits, suggested replies, live chat access (Stream mocked) and email intake. Route handlers are tested too, calling the real handlers with signed session cookies to check status codes, role checks and the error format.
-- **End-to-end**: a customer opens a ticket; an agent replies, adds a note and resolves it; the customer sees the reply but not the note, and their reply reopens it. Also covers assignment, admin role changes, notifications, the SLA filter, role redirects, login errors and security headers.
+- **Integration**: every service against a real in-memory MongoDB: auth and sessions, ticket lifecycle, assignment, permissions, comments and internal notes, SLA deadlines and filters, notifications, analytics, rate limits, suggested replies, live chat access and delivery (Pusher mocked) and email intake. Route handlers are tested too, calling the real handlers with signed session cookies to check status codes, role checks and the error format.
+- **End-to-end**: a customer opens a ticket; an agent replies, adds a note and resolves it; the customer sees the reply but not the note, and their reply reopens it. Also covers assignment, admin role changes, notifications, the SLA filter, a two-browser chat between customer and agent, other agents being kept out of the chat, role redirects, login errors and security headers.
 
 The e2e tests run against a production build. Point them at a disposable database, never your real one:
 
@@ -182,7 +181,9 @@ GitHub Actions runs lint, typecheck, unit and integration tests, and the e2e sui
 | GET | `/api/tickets/:id/comments` | owner or staff | internal notes are only returned to staff |
 | POST | `/api/tickets/:id/comments` | owner or staff | `{ body, internal? }` (`internal` is ignored for customers) |
 | GET | `/api/tickets/:id/events` | staff | activity timeline |
-| POST | `/api/tickets/:id/chat` | owner, assignee, admin | returns a Stream token and channel, or why chat isn't available |
+| GET | `/api/tickets/:id/chat` | owner or staff | chat history and real-time settings, or why chat isn't available |
+| POST | `/api/tickets/:id/chat` | owner, assignee, admin | `{ body }`, 30 per minute per user |
+| POST | `/api/realtime/auth` | owner, assignee, admin | `{ socketId, channelName }`, used by the Pusher client |
 | POST | `/api/tickets/:id/suggest-reply` | staff | returns `{ draft }`, 20 per hour per user |
 | GET | `/api/users` | admin | `?role=&q=` |
 | PATCH | `/api/users/:id` | admin | `{ role }` |
@@ -191,7 +192,6 @@ GitHub Actions runs lint, typecheck, unit and integration tests, and the e2e sui
 | GET | `/api/notifications` | signed in | latest 20 and the unread count |
 | POST | `/api/notifications/read` | signed in | `{ ids: [...] }` or `{ all: true }` |
 | POST | `/api/integrations/email-ticket` | `x-integration-secret` | `{ from, subject?, body, messageId?, name? }` |
-| POST | `/api/webhooks/stream` | Stream (signed) | chat events |
 
 "Staff" means agents and admins. Errors are always `{ error: string, details?: Record<field, message> }`.
 
@@ -252,5 +252,5 @@ Customers created from email get a random password. They can't log in until pass
   - Put the organization id in the JWT and have `requireSession` return it. Services take it as a required argument and add it to every query through one helper, so cross-tenant access can't happen by forgetting a filter. Tests would assert that every model query is scoped.
   - Resolve the tenant from a subdomain (`acme.supportdesk.app`) in `proxy.ts`, and check it matches the session.
   - Per-organization settings: SLA targets, categories, AI on/off, branding, and an integration secret per organization, so emails are routed to the right tenant.
-  - Prefix Stream channel ids and user ids with the organization, or use Stream's multi-tenant teams.
+  - Prefix real-time channel names with the organization id and check it when authorizing subscriptions.
   - Admins become organization admins, plus a separate platform-owner role for support and billing.

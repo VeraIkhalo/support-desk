@@ -178,3 +178,39 @@ test("pages and API responses carry security headers", async ({ request }) => {
   expect(api.status()).toBe(401);
   expect(api.headers()["cache-control"]).toContain("no-store");
 });
+
+test("customer and assigned agent chat on a ticket in two browsers", async ({ browser }) => {
+  const agentCtx = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": `10.30.${process.pid % 250}.1` } });
+  const customerCtx = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": `10.30.${process.pid % 250}.2` } });
+  const agentPage = await agentCtx.newPage();
+  const customerPage = await customerCtx.newPage();
+
+  await logIn(agentPage, "agent@demo.com");
+  await agentPage.getByRole("link", { name: "App crashes when uploading a PDF" }).click();
+  await logIn(customerPage, "customer@demo.com");
+  await customerPage.getByRole("link", { name: "App crashes when uploading a PDF" }).click();
+
+  const chatLog = (page: Page) => page.getByRole("log", { name: "Chat history" });
+  await expect(chatLog(customerPage).getByText("Great, thank you!")).toBeVisible();
+
+  const fromAgent = `The fix is live ${Date.now()}`;
+  await agentPage.getByLabel("Chat message").fill(fromAgent);
+  await agentPage.getByLabel("Chat message").press("Enter");
+  await expect(chatLog(agentPage).getByText(fromAgent)).toBeVisible();
+  await expect(chatLog(customerPage).getByText(fromAgent)).toBeVisible({ timeout: 10_000 });
+
+  const fromCustomer = `Works now, thanks ${Date.now()}`;
+  await customerPage.getByLabel("Chat message").fill(fromCustomer);
+  await customerPage.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(chatLog(agentPage).getByText(fromCustomer)).toBeVisible({ timeout: 10_000 });
+
+  await agentCtx.close();
+  await customerCtx.close();
+});
+
+test("other agents cannot join a chat that isn't theirs", async ({ page }) => {
+  await logIn(page, "agent2@demo.com");
+  await page.getByRole("link", { name: "App crashes when uploading a PDF" }).click();
+  await expect(page.getByText(/This chat is between the customer and Alex Agent/)).toBeVisible();
+  await expect(page.getByLabel("Chat message")).toHaveCount(0);
+});

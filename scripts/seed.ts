@@ -6,6 +6,8 @@ import { Ticket } from "../lib/models/Ticket";
 import { RateLimit } from "../lib/models/RateLimit";
 import { Comment } from "../lib/models/Comment";
 import { TicketEvent } from "../lib/models/TicketEvent";
+import { ChatMessage } from "../lib/models/ChatMessage";
+import { Notification } from "../lib/models/Notification";
 import { backfillTicketTimings } from "../lib/maintenance/backfill";
 
 try {
@@ -35,6 +37,8 @@ async function main() {
   const oldTickets = await Ticket.find({ createdBy: customer._id }).distinct("_id");
   await Comment.deleteMany({ ticket: { $in: oldTickets } });
   await TicketEvent.deleteMany({ ticket: { $in: oldTickets } });
+  await ChatMessage.deleteMany({ ticket: { $in: oldTickets } });
+  await Notification.deleteMany({ ticket: { $in: oldTickets } });
   await Ticket.deleteMany({ _id: { $in: oldTickets } });
   await RateLimit.deleteMany({});
 
@@ -92,6 +96,12 @@ async function main() {
       body: "You can change it under Settings > Account > Email. You will get a confirmation link at the new address." },
   ];
   await Comment.collection.insertMany(conversation.map((c) => ({ ...c, updatedAt: c.createdAt })));
+
+  await ChatMessage.collection.insertMany([
+    { ticket: pdfTicket, author: customer._id, body: "Hi, is there any update on the PDF upload problem?", createdAt: hoursAgo(2) },
+    { ticket: pdfTicket, author: agent._id, body: "Hi Casey, the dev team is raising the upload limit today. I will message you here once it is live.", createdAt: hoursAgo(1.9) },
+    { ticket: pdfTicket, author: customer._id, body: "Great, thank you!", createdAt: hoursAgo(1.8) },
+  ]);
 
   const created = docs.map((d) => ({ ticket: d._id, actor: customer._id, type: "created", from: null, to: null, createdAt: d.createdAt }));
   const history = [

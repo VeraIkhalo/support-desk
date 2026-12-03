@@ -61,7 +61,7 @@ export default function TicketDetailPage({ params }: { params: Promise<{ id: str
               </dl>
             </div>
           </article>
-          {me.data && <LiveChat ticketId={ticket.id} assigneeId={ticket.assignedTo?.id ?? null} />}
+          {me.data && <LiveChat key={ticket.assignedTo?.id ?? "none"} ticketId={ticket.id} currentUserId={me.data.id} />}
           {me.data && (
             <CommentThread ticketId={ticket.id} isStaff={isStaff} isResolved={ticket.status === "resolved"} />
           )}

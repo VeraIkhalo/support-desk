@@ -2,16 +2,15 @@ import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV === "development";
 
-const stream = ["https://*.stream-io-api.com", "wss://*.stream-io-api.com", "https://*.getstream.io", "wss://*.getstream.io"];
+const realtime = ["wss://*.pusher.com", "https://*.pusher.com"];
 
 const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "media-src 'self' blob: https:",
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' ${stream.join(" ")}${isDev ? " ws:" : ""}`,
+  `connect-src 'self' ${realtime.join(" ")}${isDev ? " ws:" : ""}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

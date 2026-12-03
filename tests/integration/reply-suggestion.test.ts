@@ -75,3 +75,18 @@ describe("suggested replies", () => {
     await expect(suggestReply(other.session, ticket.id)).resolves.toBeDefined();
   });
 });
+
+describe("suggested replies with chat", () => {
+  it("includes recent chat messages in time order with the comments", async () => {
+    const { updateTicket } = await import("@/lib/services/ticket.service");
+    const { sendChatMessage } = await import("@/lib/services/chat.service");
+    const { customer, agent, ticket } = await setup();
+    await updateTicket(agent.session, ticket.id, { assignedTo: agent.session.sub });
+    await addComment(customer.session, ticket.id, { body: "Order #1234", internal: false });
+    await sendChatMessage(customer.session, ticket.id, { body: "Are you there?" });
+
+    await suggestReply(agent.session, ticket.id);
+    const sent = vi.mocked(draftReply).mock.calls.at(-1)![0];
+    expect(sent.messages.map((m) => m.text)).toEqual(["Order #1234", "Are you there?"]);
+  });
+});

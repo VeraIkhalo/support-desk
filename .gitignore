@@ -9,7 +9,6 @@ next-env.d.ts
 *.tsbuildinfo
 
 # env — never commit secrets (.env.example is the only exception)
-.env*
 !.env.example
 
 # vercel
@@ -27,3 +26,4 @@ test-results/
 playwright-report/
 blob-report/
 coverage/
+config.bat

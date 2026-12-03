@@ -50,5 +50,6 @@ export const config = {
     "/api/users/:path*",
     "/api/admin/:path*",
     "/api/notifications/:path*",
+    "/api/realtime/:path*",
   ],
 };

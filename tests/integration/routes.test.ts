@@ -176,7 +176,8 @@ describe("ticket routes", () => {
     expect((await call(suggest.POST, { method: "POST", id })).status).toBe(403);
     await as(agent);
     expect((await call(suggest.POST, { method: "POST", id })).status).toBe(503);
-    expect((await call(chat.POST, { method: "POST", id })).data).toEqual({ chat: { status: "disabled" } });
+    expect((await call(chat.GET, { id })).data).toEqual({ chat: { status: "waiting" } });
+    expect((await call(chat.POST, { method: "POST", id, body: { body: "" } })).status).toBe(400);
   });
 });
 
